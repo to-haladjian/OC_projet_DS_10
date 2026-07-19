@@ -9,6 +9,7 @@ import logging
 import time
 from typing import List, Optional
 
+import logfire
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai.models.mistral import MistralModel
@@ -16,6 +17,7 @@ from pydantic_ai.providers.mistral import MistralProvider
 
 from .config import MISTRAL_API_KEY, MODEL_NAME, SEARCH_K
 from .models import RAGAnswer, SearchResult
+from .observability import setup_observability
 from .vector_store import VectorStoreManager
 
 logger = logging.getLogger(__name__)
@@ -59,6 +61,7 @@ class RAGChain:
     ):
         if not MISTRAL_API_KEY:
             raise ValueError("MISTRAL_API_KEY is not set: the RAG chain cannot call the LLM.")
+        setup_observability()
         self.vector_store = vector_store or VectorStoreManager()
         self.k = k
         self.model_name = model_name
@@ -73,8 +76,13 @@ class RAGChain:
 
     def retrieve(self, question: str) -> List[SearchResult]:
         """Fetch the k most relevant chunks for the question."""
-        raw = self.vector_store.search(question, k=self.k)
-        return [SearchResult.model_validate(r) for r in raw]
+        with logfire.span("rag.retrieve", question=question, k=self.k) as span:
+            raw = self.vector_store.search(question, k=self.k)
+            results = [SearchResult.model_validate(r) for r in raw]
+            span.set_attribute("n_results", len(results))
+            span.set_attribute("sources", [r.metadata.source for r in results])
+            span.set_attribute("best_score", results[0].score if results else None)
+        return results
 
     @staticmethod
     def format_context(results: List[SearchResult]) -> str:
@@ -89,13 +97,17 @@ class RAGChain:
     def answer(self, question: str) -> RAGChainResult:
         """Run the full chain: retrieve, build the prompt, generate a validated answer."""
         logger.info(f"RAG chain invoked for question: '{question}'")
-        retrieved = self.retrieve(question)
-        context_str = self.format_context(retrieved)
-        prompt = USER_PROMPT_TEMPLATE.format(context_str=context_str, question=question)
+        with logfire.span("rag.answer", question=question, model=self.model_name) as span:
+            retrieved = self.retrieve(question)
+            context_str = self.format_context(retrieved)
+            prompt = USER_PROMPT_TEMPLATE.format(context_str=context_str, question=question)
 
-        time.sleep(API_CALL_INTERVAL_S)  # respect the free-tier rate limit
-        run = self.agent.run_sync(prompt)
-        answer: RAGAnswer = run.output
+            time.sleep(API_CALL_INTERVAL_S)  # respect the free-tier rate limit
+            # The agent run itself is traced by logfire.instrument_pydantic_ai()
+            run = self.agent.run_sync(prompt)
+            answer: RAGAnswer = run.output
+            span.set_attribute("grounded", answer.grounded)
+            span.set_attribute("cited_sources", answer.sources)
         logger.info(f"Answer generated (grounded={answer.grounded}, {len(retrieved)} contexts).")
 
         return RAGChainResult(
