@@ -29,7 +29,7 @@ SEARCH_K = 5                        # default number of chunks to retrieve
 
 # --- Database configuration ---
 DATABASE_DIR = "database"
-DATABASE_FILE = os.path.join(DATABASE_DIR, "interactions.db")
+DATABASE_FILE = os.path.join(DATABASE_DIR, "sportsee.db")
 DATABASE_URL = f"sqlite:///{DATABASE_FILE}"  # SQLAlchemy URL
 
 # --- Application configuration ---

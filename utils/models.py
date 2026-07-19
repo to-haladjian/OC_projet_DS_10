@@ -7,7 +7,7 @@ TestCase/TestSet validate the RAGAS evaluation dataset.
 """
 from typing import List, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Categories used to stratify the evaluation test set
 TestCategory = Literal["simple", "complex", "noisy", "numeric", "mixed", "out_of_scope"]
@@ -62,6 +62,71 @@ class RAGAnswer(BaseModel):
         description="True if the answer is supported by the provided context, "
                     "False if the context was insufficient",
     )
+
+
+class PlayerRow(BaseModel):
+    """One player row of 'regular NBA.xlsx', validated before SQL insertion.
+
+    Hard rules (row rejected): impossible ranges, made > attempted shots,
+    W + L != GP. Soft rules (row kept, anomaly logged) are handled by
+    consistency_warnings() — e.g. OREB + DREB != REB, which occurs on ~36%
+    of the delivered rows.
+    """
+    name: str = Field(min_length=2, max_length=80)
+    team: str = Field(pattern=r"^[A-Z]{3}$", description="3-letter NBA team code")
+    age: int = Field(ge=17, le=50)
+    gp: int = Field(ge=1, le=82)
+    w: int = Field(ge=0, le=82)
+    l: int = Field(ge=0, le=82)
+    min_pg: float = Field(ge=0, le=48)
+    pts: int = Field(ge=0)
+    fgm: int = Field(ge=0)
+    fga: int = Field(ge=0)
+    fg_pct: float = Field(ge=0, le=100)
+    fg3m: int = Field(ge=0)
+    fg3a: int = Field(ge=0)
+    fg3_pct: float = Field(ge=0, le=100)
+    ftm: int = Field(ge=0)
+    fta: int = Field(ge=0)
+    ft_pct: float = Field(ge=0, le=100)
+    oreb: int = Field(ge=0)
+    dreb: int = Field(ge=0)
+    reb: int = Field(ge=0)
+    ast: int = Field(ge=0)
+    tov: int = Field(ge=0)
+    stl: int = Field(ge=0)
+    blk: int = Field(ge=0)
+    pf: int = Field(ge=0)
+    dd2: int = Field(ge=0)
+    td3: int = Field(ge=0)
+    plus_minus: float
+    offrtg: float = Field(ge=0, le=200)
+    defrtg: float = Field(ge=0, le=200)
+    netrtg: float = Field(ge=-100, le=100)
+    efg_pct: float = Field(ge=0, le=100)
+    ts_pct: float = Field(ge=0, le=100)
+    usg_pct: float = Field(ge=0, le=100)
+    pace: float = Field(ge=0, le=200)
+    pie: float = Field(ge=-100, le=100)
+
+    @model_validator(mode="after")
+    def check_consistency(self) -> "PlayerRow":
+        if self.w + self.l != self.gp:
+            raise ValueError(f"W ({self.w}) + L ({self.l}) != GP ({self.gp})")
+        if self.fgm > self.fga:
+            raise ValueError(f"FGM ({self.fgm}) > FGA ({self.fga})")
+        if self.fg3m > self.fg3a:
+            raise ValueError(f"3PM ({self.fg3m}) > 3PA ({self.fg3a})")
+        if self.ftm > self.fta:
+            raise ValueError(f"FTM ({self.ftm}) > FTA ({self.fta})")
+        return self
+
+    def consistency_warnings(self) -> List[str]:
+        """Non-blocking anomalies, reported but not rejected."""
+        warnings = []
+        if self.oreb + self.dreb != self.reb:
+            warnings.append(f"OREB ({self.oreb}) + DREB ({self.dreb}) != REB ({self.reb})")
+        return warnings
 
 
 class TestCase(BaseModel):
