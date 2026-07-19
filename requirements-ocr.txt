@@ -1,0 +1,7 @@
+# Optional OCR dependencies (data_loader.py fallback for PDFs without a text
+# layer). Pulls PyTorch: prefer the CPU wheel to keep the install small:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+#   pip install -r requirements-ocr.txt
+pymupdf==1.26.3
+pillow==11.3.0
+easyocr==1.7.2

@@ -2,39 +2,36 @@
 import os
 from dotenv import load_dotenv
 
-# Charger les variables d'environnement du fichier .env
+# Load environment variables from the .env file
 load_dotenv()
 
-# --- Clé API ---
+# --- API key ---
 MISTRAL_API_KEY = os.getenv("MISTRAL_API_KEY")
 if not MISTRAL_API_KEY:
     print("⚠️ Attention: La clé API Mistral (MISTRAL_API_KEY) n'est pas définie dans le fichier .env")
-    # Vous pouvez choisir de lever une exception ici ou de continuer avec des fonctionnalités limitées
-    # raise ValueError("Clé API Mistral manquante. Veuillez la définir dans le fichier .env")
 
-# --- Modèles Mistral ---
+# --- Mistral models ---
 EMBEDDING_MODEL = "mistral-embed"
-MODEL_NAME = "mistral-small-latest" # Ou un autre modèle comme mistral-large-latest
+MODEL_NAME = "mistral-small-latest"  # or e.g. mistral-large-latest
 
-# --- Configuration de l'Indexation ---
-# INPUT_DATA_URL = os.getenv("INPUT_DATA_URL") # Décommentez si vous utilisez une URL
-INPUT_DIR = "inputs"                # Dossier pour les données sources après extraction
-VECTOR_DB_DIR = "vector_db"         # Dossier pour stocker l'index Faiss et les chunks
+# --- Indexing configuration ---
+INPUT_DIR = "inputs"                # source documents directory
+VECTOR_DB_DIR = "vector_db"         # FAISS index + chunks storage
 FAISS_INDEX_FILE = os.path.join(VECTOR_DB_DIR, "faiss_index.idx")
 DOCUMENT_CHUNKS_FILE = os.path.join(VECTOR_DB_DIR, "document_chunks.pkl")
 
-CHUNK_SIZE = 1500                   # Taille des chunks en *caractères* (vise ~512 tokens)
-CHUNK_OVERLAP = 150                 # Chevauchement en *caractères*
-EMBEDDING_BATCH_SIZE = 32           # Taille des lots pour l'API d'embedding
+CHUNK_SIZE = 1500                   # chunk size in *characters* (~512 tokens)
+CHUNK_OVERLAP = 150                 # overlap in *characters*
+EMBEDDING_BATCH_SIZE = 32           # batch size for the embeddings API
 
-# --- Configuration de la Recherche ---
-SEARCH_K = 5                        # Nombre de documents à récupérer par défaut
+# --- Search configuration ---
+SEARCH_K = 5                        # default number of chunks to retrieve
 
-# --- Configuration de la Base de Données ---
+# --- Database configuration ---
 DATABASE_DIR = "database"
 DATABASE_FILE = os.path.join(DATABASE_DIR, "interactions.db")
-DATABASE_URL = f"sqlite:///{DATABASE_FILE}" # URL pour SQLAlchemy
+DATABASE_URL = f"sqlite:///{DATABASE_FILE}"  # SQLAlchemy URL
 
-# --- Configuration de l'Application ---
+# --- Application configuration ---
 APP_TITLE = "NBA Analyst AI"
-NAME = "NBA" # Nom à personnaliser dans l'interface
+NAME = "NBA"  # organization name shown in the UI
