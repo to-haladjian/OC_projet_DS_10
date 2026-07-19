@@ -1,0 +1,106 @@
+# utils/rag_chain.py
+"""Headless RAG chain: retrieval + structured generation.
+
+Extracted from MistralChat.py so the same chain can be driven by the
+Streamlit UI, the RAGAS evaluation script, or any batch job. The LLM output
+is forced into the RAGAnswer schema through a Pydantic AI agent.
+"""
+import logging
+import time
+from typing import List, Optional
+
+from pydantic import BaseModel, Field
+from pydantic_ai import Agent
+from pydantic_ai.models.mistral import MistralModel
+from pydantic_ai.providers.mistral import MistralProvider
+
+from .config import MISTRAL_API_KEY, MODEL_NAME, SEARCH_K
+from .models import RAGAnswer, SearchResult
+from .vector_store import VectorStoreManager
+
+logger = logging.getLogger(__name__)
+
+INSTRUCTIONS = """Tu es 'NBA Analyst AI', un assistant expert sur la ligue de basketball NBA
+au service des coachs et analystes de SportSee.
+Réponds en français, uniquement à partir du CONTEXTE fourni dans le message.
+Si le contexte ne permet pas de répondre, dis-le explicitement, mets grounded=false
+et ne réponds pas de mémoire. Cite dans 'sources' les documents réellement utilisés."""
+
+USER_PROMPT_TEMPLATE = """CONTEXTE:
+---
+{context_str}
+---
+
+QUESTION DU FAN:
+{question}"""
+
+NO_CONTEXT_PLACEHOLDER = "Aucune information pertinente trouvée dans la base de connaissances pour cette question."
+
+# Free "Experiment" tier allows ~1 request/second
+API_CALL_INTERVAL_S = 1.1
+
+
+class RAGChainResult(BaseModel):
+    """Everything produced for one question: answer + evaluation material."""
+    question: str
+    answer: RAGAnswer
+    contexts: List[str] = Field(default_factory=list, description="Retrieved chunk texts, for RAGAS")
+    retrieved: List[SearchResult] = Field(default_factory=list)
+
+
+class RAGChain:
+    """Retrieval-augmented generation pipeline over the FAISS vector store."""
+
+    def __init__(
+        self,
+        vector_store: Optional[VectorStoreManager] = None,
+        model_name: str = MODEL_NAME,
+        k: int = SEARCH_K,
+    ):
+        if not MISTRAL_API_KEY:
+            raise ValueError("MISTRAL_API_KEY is not set: the RAG chain cannot call the LLM.")
+        self.vector_store = vector_store or VectorStoreManager()
+        self.k = k
+        self.model_name = model_name
+        # Pydantic AI agent: validates/retries until the output matches RAGAnswer
+        self.agent = Agent(
+            MistralModel(model_name, provider=MistralProvider(api_key=MISTRAL_API_KEY)),
+            output_type=RAGAnswer,
+            instructions=INSTRUCTIONS,
+            model_settings={"temperature": 0.1},
+            retries=2,
+        )
+
+    def retrieve(self, question: str) -> List[SearchResult]:
+        """Fetch the k most relevant chunks for the question."""
+        raw = self.vector_store.search(question, k=self.k)
+        return [SearchResult.model_validate(r) for r in raw]
+
+    @staticmethod
+    def format_context(results: List[SearchResult]) -> str:
+        """Format retrieved chunks into the context block of the prompt."""
+        if not results:
+            return NO_CONTEXT_PLACEHOLDER
+        return "\n\n---\n\n".join(
+            f"Source: {r.metadata.source} (Score: {r.score:.1f}%)\nContenu: {r.text}"
+            for r in results
+        )
+
+    def answer(self, question: str) -> RAGChainResult:
+        """Run the full chain: retrieve, build the prompt, generate a validated answer."""
+        logger.info(f"RAG chain invoked for question: '{question}'")
+        retrieved = self.retrieve(question)
+        context_str = self.format_context(retrieved)
+        prompt = USER_PROMPT_TEMPLATE.format(context_str=context_str, question=question)
+
+        time.sleep(API_CALL_INTERVAL_S)  # respect the free-tier rate limit
+        run = self.agent.run_sync(prompt)
+        answer: RAGAnswer = run.output
+        logger.info(f"Answer generated (grounded={answer.grounded}, {len(retrieved)} contexts).")
+
+        return RAGChainResult(
+            question=question,
+            answer=answer,
+            contexts=[r.text for r in retrieved],
+            retrieved=retrieved,
+        )
