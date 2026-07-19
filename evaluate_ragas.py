@@ -24,10 +24,12 @@ import sys
 import warnings
 from pathlib import Path
 
+import logfire
 import pandas as pd
 
 from utils.config import MISTRAL_API_KEY
 from utils.models import TestSet
+from utils.observability import setup_observability
 from utils.rag_chain import RAGChain
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
@@ -59,7 +61,8 @@ def generate_answers(testset: TestSet, k: int, answers_path: Path) -> dict:
             continue
         logger.info(f"[{case.id}] {case.question}")
         try:
-            result = chain.answer(case.question)
+            with logfire.span("eval.case", case_id=case.id, category=case.category):
+                result = chain.answer(case.question)
         except Exception as e:
             logger.error(f"[{case.id}] chain failed: {e}")
             continue
@@ -107,14 +110,15 @@ def run_ragas(answers: dict, judge_model: str) -> pd.DataFrame:
     dataset = EvaluationDataset(samples=samples)
 
     logger.info(f"Running RAGAS ({len(samples)} samples, judge={judge_model}, sequential)...")
-    result = evaluate(
-        dataset=dataset,
-        metrics=[faithfulness, answer_relevancy, context_precision, context_recall],
-        llm=judge,
-        embeddings=embeddings,
-        # Sequential + patient retries: mandatory on the free tier (~1 req/s)
-        run_config=RunConfig(max_workers=1, timeout=180, max_retries=10, max_wait=60),
-    )
+    with logfire.span("eval.ragas", n_samples=len(samples), judge=judge_model):
+        result = evaluate(
+            dataset=dataset,
+            metrics=[faithfulness, answer_relevancy, context_precision, context_recall],
+            llm=judge,
+            embeddings=embeddings,
+            # Sequential + patient retries: mandatory on the free tier (~1 req/s)
+            run_config=RunConfig(max_workers=1, timeout=180, max_retries=10, max_wait=60),
+        )
 
     df = result.to_pandas()
     meta = pd.DataFrame(
