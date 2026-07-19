@@ -1,131 +1,153 @@
-# Assistant RAG avec Mistral
+# SportSee — Assistant RAG NBA (audit, extension SQL et évaluation)
 
-Ce projet implémente un assistant virtuel basé sur le modèle Mistral, utilisant la technique de Retrieval-Augmented Generation (RAG) pour fournir des réponses précises et contextuelles à partir d'une base de connaissances personnalisée.
+Assistant intelligent d'analyse de performance pour les coachs et analystes
+basketball : RAG (FAISS + Mistral) sur les commentaires de matchs, enrichi d'un
+**Tool SQL** pour les questions chiffrées, **évalué avec RAGAS** et **tracé avec
+Pydantic Logfire**.
 
-## Fonctionnalités
+> 📄 Le rapport complet (audit, méthodologie, résultats, analyse critique) est
+> dans [rapport/rapport.md](rapport/rapport.md).
 
-- 🔍 **Recherche sémantique** avec FAISS pour trouver les documents pertinents
-- 🤖 **Génération de réponses** avec les modèles Mistral (Small ou Large)
-- ⚙️ **Paramètres personnalisables** (modèle, nombre de documents, score minimum)
+## Architecture
 
-## Prérequis
+```mermaid
+flowchart LR
+    subgraph Préparation
+        A[inputs/ PDF + XLSX] -->|indexer.py| B[(vector_db/ FAISS)]
+        A -->|load_excel_to_db.py| C[(database/sportsee.db)]
+    end
+    subgraph Chaîne RAG
+        Q[Question] --> R[RAGChain]
+        R -->|recherche sémantique| B
+        R -->|question chiffrée| T[sql_tool.py]
+        T --> C
+        R --> P[Agent Pydantic AI\noutput_type=RAGAnswer]
+    end
+    P --> UI[MistralChat.py Streamlit]
+    P --> E[evaluate_ragas.py RAGAS]
+    R -.traces.-> L[Pydantic Logfire]
+```
 
-- Python 3.9+ 
-- Clé API Mistral (obtenue sur [console.mistral.ai](https://console.mistral.ai/))
+- **Retrieval** : embeddings `mistral-embed`, index FAISS IndexFlatIP (cosinus),
+  chunks de 1500 caractères (150 de chevauchement).
+- **Génération** : agent Pydantic AI (`mistral-small-latest`) à sortie structurée
+  `RAGAnswer{answer, sources, grounded}` — la réponse cite ses sources et déclare
+  si elle est fondée sur le contexte.
+- **Routage** : pour les questions chiffrées, l'agent appelle le tool
+  `query_stats_database` (text-to-SQL LangChain avec few-shot et garde-fous)
+  au lieu du contexte documentaire.
+- **Validation** : chaque frontière du pipeline est validée par Pydantic
+  (`utils/models.py`) — documents, chunks, résultats de recherche, lignes Excel,
+  jeu de test.
+- **Observabilité** : spans Logfire sur retrieval, génération, tool SQL,
+  ingestion et évaluation (`utils/observability.py`).
 
 ## Installation
 
-1. **Cloner le dépôt**
-
 ```bash
-git clone <url-du-repo>
-cd <nom-du-repo>
-```
-
-2. **Créer un environnement virtuel**
-
-```bash
-# Création de l'environnement virtuel
-python -m venv venv
-
-# Activation de l'environnement virtuel
-# Sur Windows
-venv\Scripts\activate
-# Sur macOS/Linux
-source venv/bin/activate
-```
-
-3. **Installer les dépendances**
-
-```bash
+python -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+cp .env.example .env                              # puis renseigner MISTRAL_API_KEY
 ```
 
-4. **Configurer la clé API**
+- Clé API Mistral (tier gratuit « Experiment ») : [console.mistral.ai](https://console.mistral.ai/)
+- Optionnel — export des traces : compte gratuit [Logfire](https://logfire.pydantic.dev/)
+  et `LOGFIRE_TOKEN` dans `.env` (sans token, les traces s'affichent en console).
+- Les PDF fournis sont **scannés** (aucune couche texte) : la reconstruction de
+  l'index nécessite les dépendances OCR (`requirements-ocr.txt`, lourdes —
+  PyTorch). Inutile si `vector_db/` existe déjà.
 
-Créez un fichier `.env` à la racine du projet avec le contenu suivant :
+## Utilisation
 
+```bash
+# 1. Préparation des données
+python indexer.py            # PDF/XLSX -> chunks validés -> embeddings -> FAISS
+python load_excel_to_db.py   # XLSX -> validation Pydantic -> SQLite
+
+# 2. Application
+streamlit run MistralChat.py # http://localhost:8501
+
+# 3. Évaluation (étapes 1 et 3 de la mission)
+python evaluate_ragas.py --tag v1 --no-sql-tool   # système v1 : RAG seul
+python evaluate_ragas.py --tag v2                 # système v2 : RAG + Tool SQL
+python evaluation/compare_results.py              # tableaux + graphiques v1 vs v2
 ```
-MISTRAL_API_KEY=votre_clé_api_mistral
-```
+
+`evaluate_ragas.py` met en cache chaque réponse (`evaluation/answers_<tag>.json`) :
+un run interrompu par le rate limit reprend là où il s'était arrêté.
 
 ## Structure du projet
 
 ```
 .
-├── MistralChat.py          # Application Streamlit principale
-├── indexer.py              # Script pour indexer les documents
-├── inputs/                 # Dossier pour les documents sources
-├── vector_db/              # Dossier pour l'index FAISS et les chunks (généré)
-├── requirements.txt        # Dépendances (versions épinglées)
-├── requirements-ocr.txt    # Dépendances OCR optionnelles (PDF scannés)
-└── utils/                  # Modules utilitaires
-    ├── config.py           # Configuration de l'application
-    ├── data_loader.py      # Extraction de texte (PDF/OCR, DOCX, TXT, CSV, XLSX)
-    └── vector_store.py     # Gestion de l'index vectoriel FAISS
+├── MistralChat.py            # UI Streamlit (couche fine sur la chaîne RAG)
+├── indexer.py                # Préparation : documents -> index FAISS
+├── load_excel_to_db.py       # Préparation : Excel -> SQLite (validation Pydantic)
+├── sql_tool.py               # Tool LangChain text-to-SQL (few-shot + garde-fous)
+├── evaluate_ragas.py         # Évaluation RAGAS (juge mistral-large)
+├── evaluation/
+│   ├── testset.json          # 28 questions métier catégorisées + ground truths
+│   └── compare_results.py    # Comparatif v1/v2 (tableaux + PNG)
+├── rapport/rapport.md        # Rapport de mise en place et d'évaluation
+├── utils/
+│   ├── config.py             # Configuration centralisée
+│   ├── models.py             # Schémas Pydantic (tous les flux)
+│   ├── data_loader.py        # Extraction PDF (OCR) / DOCX / TXT / CSV / XLSX
+│   ├── vector_store.py       # Index FAISS + embeddings Mistral
+│   ├── rag_chain.py          # Chaîne RAG headless (agent Pydantic AI + tool)
+│   ├── db_models.py          # Schéma SQLAlchemy (teams, players, stats, matches, reports)
+│   └── observability.py      # Configuration Logfire
+├── inputs/                   # Données de la mission (4 PDF + regular NBA.xlsx)
+├── vector_db/                # Index FAISS + chunks (généré)
+└── database/                 # sportsee.db (généré)
 ```
 
-## Utilisation
+## Base de données
 
-### 1. Ajouter des documents
+Schéma relationnel SQLite (`utils/db_models.py`) :
 
-Placez vos documents dans le dossier `inputs/`. Les formats supportés sont :
-- PDF
-- TXT
-- DOCX
-- CSV
-- JSON
+| Table | Contenu | Clés |
+|---|---|---|
+| `teams` | 30 équipes (code, nom) | PK `code` |
+| `players` | 568 joueurs validés | PK `id`, FK `team_code` |
+| `stats` | totaux saison 2024-25 par joueur (35 colonnes) | PK `id`, FK `player_id`, unique `(player_id, season)` |
+| `reports` | référentiel des commentaires de matchs (texte complet dans FAISS) | PK `id`, FK `match_id` |
+| `matches` | prêt pour des données match par match — **vide** (non fournies) | PK `id`, FK équipes |
 
-Vous pouvez organiser vos documents dans des sous-dossiers pour une meilleure organisation.
+Exemples de requêtes générées par le tool :
 
-### 2. Indexer les documents
+```sql
+-- Meilleur marqueur
+SELECT p.name, t.name AS team, s.pts FROM stats s
+JOIN players p ON p.id = s.player_id
+JOIN teams t ON t.code = p.team_code
+ORDER BY s.pts DESC LIMIT 5;
 
-Exécutez le script d'indexation pour traiter les documents et créer l'index FAISS :
+-- Meilleur % à 3 points avec un minimum de matchs (anti-bruit)
+SELECT p.name, s.fg3_pct, s.gp FROM stats s
+JOIN players p ON p.id = s.player_id
+WHERE s.gp >= 40 ORDER BY s.fg3_pct DESC LIMIT 5;
 
-```bash
-python indexer.py
+-- Agrégation multicritère
+SELECT p.name, p.age, s.usg_pct, s.ts_pct FROM stats s
+JOIN players p ON p.id = s.player_id
+WHERE p.age > 30 AND s.usg_pct > 25 AND s.ts_pct > 60
+ORDER BY s.ts_pct DESC LIMIT 10;
 ```
 
-Ce script va :
-1. Charger les documents depuis le dossier `inputs/`
-2. Découper les documents en chunks
-3. Générer des embeddings avec Mistral
-4. Créer un index FAISS pour la recherche sémantique
-5. Sauvegarder l'index et les chunks dans le dossier `vector_db/`
+## Méthodologie d'évaluation
 
-### 3. Lancer l'application
+- **Jeu de test** : 28 questions métier en 6 catégories — `simple`, `complex`,
+  `noisy` (fautes/langage SMS), `numeric` (chiffrées), `mixed` (texte + chiffres,
+  ajoutées à l'étape 3), `out_of_scope` (robustesse/refus attendu) — validées par
+  un schéma Pydantic, ground truths vérifiées contre le corpus et la base SQL.
+- **Métriques RAGAS** : `faithfulness`, `answer_relevancy`, `context_precision`,
+  `context_recall` ; juge `mistral-large-latest` + embeddings `mistral-embed`.
+- **Protocole** : v1 = RAG seul (`--no-sql-tool`), v2 = RAG + Tool SQL, même jeu
+  de test, exécution séquentielle (rate limit du tier gratuit ~1 req/s).
 
-```bash
-streamlit run MistralChat.py
-```
+## Workflow Git
 
-L'application sera accessible à l'adresse http://localhost:8501 dans votre navigateur.
-
-
-## Modules principaux
-
-### `utils/vector_store.py`
-
-Gère l'index vectoriel FAISS et la recherche sémantique :
-- Chargement et découpage des documents
-- Génération des embeddings avec Mistral
-- Création et interrogation de l'index FAISS
-
-### `utils/data_loader.py`
-
-Extrait le texte des documents sources :
-- PDF avec fallback OCR (EasyOCR) pour les documents scannés
-- DOCX, TXT, CSV et Excel (une entrée par feuille)
-
-> ⚠️ Les PDF fournis (`inputs/Reddit *.pdf`) n'ont pas de couche texte : l'OCR
-> est nécessaire pour reconstruire l'index. Installez `requirements-ocr.txt`
-> uniquement dans ce cas (dépendances lourdes, PyTorch).
-
-## Personnalisation
-
-Vous pouvez personnaliser l'application en modifiant les paramètres dans `utils/config.py` :
-- Modèles Mistral utilisés
-- Taille des chunks et chevauchement
-- Nombre de documents par défaut
-- Nom de la commune ou organisation
-
+`main` = étapes validées ; `dev` = intégration ; une branche `feature/*` par
+fonctionnalité (migration SDK, validation Pydantic, évaluation RAGAS, Logfire,
+base SQL, tool SQL, évaluation v2, rapport), mergée dans `dev` en `--no-ff`.
