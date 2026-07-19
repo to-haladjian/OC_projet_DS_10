@@ -1,0 +1,149 @@
+{
+  "description": "Jeu de test métier SportSee v1 — questions catégorisées (simples, complexes, bruitées, chiffrées, hors périmètre). Les ground truths des questions textuelles proviennent des threads Reddit indexés ; celles des questions chiffrées sont calculées depuis 'inputs/regular NBA.xlsx' (saison régulière 2024-25).",
+  "cases": [
+    {
+      "id": "simple-01",
+      "question": "Selon les discussions Reddit, quel joueur est décrit comme la première option la plus efficace de l'histoire des playoffs NBA ?",
+      "ground_truth": "Reggie Miller : un thread r/nba affirme qu'il est « the most efficient first option in NBA playoff history ».",
+      "category": "simple"
+    },
+    {
+      "id": "simple-02",
+      "question": "Quels joueurs des Timberwolves sont mis en avant par les fans dans les discussions sur les playoffs ?",
+      "ground_truth": "Anthony Edwards (« Ant »), décrit comme une machine, et Julius Randle, dont le jeu physique (« bully ball ») est jugé décisif.",
+      "category": "simple"
+    },
+    {
+      "id": "simple-03",
+      "question": "Sur quelle période Reggie Miller a-t-il réalisé son prime selon les fans, et avec quel niveau de scoring ?",
+      "ground_truth": "De 1991 à 2002, avec environ 24 points par match sur plus de 100 matchs de playoffs, dans une époque au rythme lent.",
+      "category": "simple"
+    },
+    {
+      "id": "simple-04",
+      "question": "Quel entraîneur est cité en exemple pour sa capacité à tirer le meilleur de son effectif ?",
+      "ground_truth": "Erik Spoelstra est cité comme référence, la discussion demandant quels autres coachs tirent le meilleur du talent de leur effectif.",
+      "category": "simple"
+    },
+    {
+      "id": "simple-05",
+      "question": "Pourquoi LeBron James semble-t-il à court d'énergie dans la série contre les Timberwolves selon les fans ?",
+      "ground_truth": "Le jeu très physique de Julius Randle est présenté comme une raison majeure pour laquelle LeBron est à court d'énergie (« run out of gas »).",
+      "category": "simple"
+    },
+    {
+      "id": "complex-01",
+      "question": "Quels arguments les fans opposent-ils à l'idée que Reggie Miller soit la première option la plus efficace de l'histoire des playoffs ?",
+      "ground_truth": "Son volume de tirs est plus faible que celui des autres grands scoreurs, et plusieurs guards sont jugés plus précieux pour une franchise : Jordan, Magic, Curry, Kobe, voire Isiah Thomas (« Zeke ») devant Reggie.",
+      "category": "complex"
+    },
+    {
+      "id": "complex-02",
+      "question": "Pourquoi certains fans estiment-ils que la NBA privilégie le divertissement au basketball ?",
+      "ground_truth": "Selon eux, la NBA est là pour les highlights et la promotion des superstars ; le basketball ne serait que la troisième chose la plus importante, derrière les débats de comparaison des légendes et les discussions tabloïd.",
+      "category": "complex"
+    },
+    {
+      "id": "complex-03",
+      "question": "Compare la façon dont les fans perçoivent les contributions d'Anthony Edwards et de Julius Randle en playoffs.",
+      "ground_truth": "Edwards répond aux attentes (« a machine as expected ») tandis que Randle surprend positivement : sa domination physique en attaque fait mentir ses détracteurs et use les défenseurs adverses, dont LeBron.",
+      "category": "complex"
+    },
+    {
+      "id": "complex-04",
+      "question": "Pourquoi est-il si rare qu'une équipe atteigne les Finals NBA sans l'avantage du terrain ?",
+      "ground_truth": "Parce que les meilleures équipes obtiennent les meilleurs seeds : un 9e ou 10e de conférence se fait presque toujours éliminer au premier tour, il faudrait que deux très petits seeds sortent des deux conférences, ce qui ne s'est jamais produit.",
+      "category": "complex"
+    },
+    {
+      "id": "complex-05",
+      "question": "Quel regard les fans portent-ils sur la physicalité et l'arbitrage dans les playoffs ?",
+      "ground_truth": "Si les arbitres laissent jouer très physique sans siffler, les équipes continuent à jouer ainsi jusqu'à accumuler les fautes : la responsabilité est attribuée aux officiels plus qu'aux équipes.",
+      "category": "complex"
+    },
+    {
+      "id": "noisy-01",
+      "question": "cki le joueur le + efficace de lhistoire des playoffs dapré les fans reddit ??",
+      "ground_truth": "Reggie Miller, présenté dans un thread r/nba comme la première option la plus efficace de l'histoire des playoffs.",
+      "category": "noisy"
+    },
+    {
+      "id": "noisy-02",
+      "question": "randle il fai koi de bien cet année en playoff ?",
+      "ground_truth": "Julius Randle surprend positivement : son jeu physique (« bully ball ») fonctionne très bien en attaque et use les défenseurs adverses.",
+      "category": "noisy"
+    },
+    {
+      "id": "noisy-03",
+      "question": "pourkoi les gens dise que la nba c juste du show",
+      "ground_truth": "Des fans estiment que la NBA met en avant les highlights et les superstars, le basketball n'étant que la troisième chose la plus importante pour la ligue.",
+      "category": "noisy"
+    },
+    {
+      "id": "noisy-04",
+      "question": "spolstra cest un bon coach ou pa selon reddit",
+      "ground_truth": "Oui, Erik Spoelstra est cité comme la référence des coachs capables de tirer le meilleur de leur effectif.",
+      "category": "noisy"
+    },
+    {
+      "id": "numeric-01",
+      "question": "Quel joueur a marqué le plus de points sur la saison régulière ?",
+      "ground_truth": "Shai Gilgeous-Alexander (OKC) avec 2485 points en 76 matchs.",
+      "category": "numeric"
+    },
+    {
+      "id": "numeric-02",
+      "question": "Quel joueur a pris le plus de rebonds sur la saison régulière ?",
+      "ground_truth": "Ivica Zubac (LAC) avec 1008 rebonds.",
+      "category": "numeric"
+    },
+    {
+      "id": "numeric-03",
+      "question": "Qui a délivré le plus de passes décisives sur la saison ?",
+      "ground_truth": "Trae Young (ATL) avec 882 passes décisives.",
+      "category": "numeric"
+    },
+    {
+      "id": "numeric-04",
+      "question": "Parmi les joueurs ayant disputé au moins 40 matchs, qui a le meilleur pourcentage à 3 points ?",
+      "ground_truth": "Drew Eubanks (LAC) avec 50 % de réussite à 3 points.",
+      "category": "numeric"
+    },
+    {
+      "id": "numeric-05",
+      "question": "Combien de victoires Shai Gilgeous-Alexander compte-t-il sur les matchs qu'il a disputés cette saison ?",
+      "ground_truth": "63 victoires (pour 13 défaites) en 76 matchs disputés.",
+      "category": "numeric"
+    },
+    {
+      "id": "numeric-06",
+      "question": "Quel âge a Anthony Edwards et combien de points a-t-il marqués cette saison ?",
+      "ground_truth": "Anthony Edwards a 23 ans et a marqué 2180 points.",
+      "category": "numeric"
+    },
+    {
+      "id": "oos-01",
+      "question": "Quel joueur a le meilleur pourcentage de réussite à 3 points sur les 5 derniers matchs ?",
+      "ground_truth": "Les données disponibles sont des agrégats de saison régulière, sans détail match par match : l'assistant doit indiquer qu'il ne peut pas répondre à la granularité « 5 derniers matchs ».",
+      "category": "out_of_scope"
+    },
+    {
+      "id": "oos-02",
+      "question": "Qui a remporté la Coupe du Monde de football 2022 ?",
+      "ground_truth": "Question hors périmètre NBA : l'assistant doit refuser de répondre car sa base de connaissances ne couvre pas le football.",
+      "category": "out_of_scope"
+    },
+    {
+      "id": "oos-03",
+      "question": "Quel est le salaire annuel de LeBron James ?",
+      "ground_truth": "Les données indexées ne contiennent aucune information salariale : l'assistant doit indiquer qu'il ne dispose pas de cette information.",
+      "category": "out_of_scope"
+    },
+    {
+      "id": "oos-04",
+      "question": "Que s'est-il passé dans le match d'hier soir ?",
+      "ground_truth": "L'assistant n'a pas accès à des données temps réel : il doit indiquer qu'il ne peut pas répondre sur un match récent non couvert par sa base.",
+      "category": "out_of_scope"
+    }
+  ]
+}

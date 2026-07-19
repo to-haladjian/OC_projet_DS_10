@@ -7,11 +7,14 @@ streamlit-feedback==0.1.4
 
 # --- LLM, RAG & observability ---
 mistralai==2.7.0
-langchain==1.3.14
-langchain-core==1.4.9
-langchain-text-splitters==1.1.2
-langchain-community==0.4.2
-langchain-mistralai==1.1.6
+# langchain family kept on the 0.3.x line: ragas 0.4.3 breaks at import time
+# against langchain-community/openai >= 1.x (removed modules)
+langchain==0.3.30
+langchain-core==0.3.86
+langchain-text-splitters==0.3.11
+langchain-community==0.3.31
+langchain-mistralai==0.2.12
+langchain-openai==0.3.35
 faiss-cpu==1.14.3
 pydantic==2.13.4
 pydantic-ai-slim[mistral]==2.13.0
