@@ -28,6 +28,15 @@ Réponds en français, uniquement à partir du CONTEXTE fourni dans le message.
 Si le contexte ne permet pas de répondre, dis-le explicitement, mets grounded=false
 et ne réponds pas de mémoire. Cite dans 'sources' les documents réellement utilisés."""
 
+SQL_TOOL_INSTRUCTIONS = """
+
+Pour toute question chiffrée (classements, records, comparaisons statistiques,
+agrégations sur la saison), appelle l'outil query_stats_database au lieu de te
+fier au contexte documentaire. Synthétise ensuite ses résultats en français,
+mets grounded=true et ajoute 'base SQL (stats saison 2024-25)' aux sources.
+Si l'outil ne peut pas répondre (par exemple données match par match
+inexistantes), dis-le explicitement avec grounded=false."""
+
 USER_PROMPT_TEMPLATE = """CONTEXTE:
 ---
 {context_str}
@@ -58,6 +67,7 @@ class RAGChain:
         vector_store: Optional[VectorStoreManager] = None,
         model_name: str = MODEL_NAME,
         k: int = SEARCH_K,
+        enable_sql_tool: bool = True,
     ):
         if not MISTRAL_API_KEY:
             raise ValueError("MISTRAL_API_KEY is not set: the RAG chain cannot call the LLM.")
@@ -65,11 +75,23 @@ class RAGChain:
         self.vector_store = vector_store or VectorStoreManager()
         self.k = k
         self.model_name = model_name
+        self.enable_sql_tool = enable_sql_tool
+
+        # The SQL tool is optional so the v1 (RAG only) and v2 (RAG + SQL)
+        # systems can be evaluated against each other.
+        tools = []
+        instructions = INSTRUCTIONS
+        if enable_sql_tool:
+            from sql_tool import query_stats_database
+            tools.append(query_stats_database)
+            instructions += SQL_TOOL_INSTRUCTIONS
+
         # Pydantic AI agent: validates/retries until the output matches RAGAnswer
         self.agent = Agent(
             MistralModel(model_name, provider=MistralProvider(api_key=MISTRAL_API_KEY)),
             output_type=RAGAnswer,
-            instructions=INSTRUCTIONS,
+            instructions=instructions,
+            tools=tools,
             model_settings={"temperature": 0.1},
             retries=2,
         )

@@ -48,14 +48,14 @@ def load_testset(path: Path) -> TestSet:
     return testset
 
 
-def generate_answers(testset: TestSet, k: int, answers_path: Path) -> dict:
+def generate_answers(testset: TestSet, k: int, answers_path: Path, enable_sql_tool: bool) -> dict:
     """Run the RAG chain on every test case, reusing cached answers if present."""
     answers: dict = {}
     if answers_path.exists():
         answers = json.loads(answers_path.read_text(encoding="utf-8"))
         logger.info(f"Resuming: {len(answers)} cached answer(s) found in {answers_path}")
 
-    chain = RAGChain(k=k)
+    chain = RAGChain(k=k, enable_sql_tool=enable_sql_tool)
     for case in testset.cases:
         if case.id in answers:
             continue
@@ -144,6 +144,8 @@ def main() -> int:
     parser.add_argument("--judge-model", default=DEFAULT_JUDGE)
     parser.add_argument("--answers-only", action="store_true",
                         help="Only generate/complete the answers cache, skip RAGAS scoring")
+    parser.add_argument("--no-sql-tool", action="store_true",
+                        help="Disable the SQL tool (evaluate the RAG-only v1 system)")
     args = parser.parse_args()
 
     if not MISTRAL_API_KEY:
@@ -156,7 +158,8 @@ def main() -> int:
     summary_path = EVAL_DIR / f"summary_{args.tag}.csv"
 
     testset = load_testset(args.testset)
-    answers = generate_answers(testset, k=args.k, answers_path=answers_path)
+    answers = generate_answers(testset, k=args.k, answers_path=answers_path,
+                               enable_sql_tool=not args.no_sql_tool)
     logger.info(f"All {len(answers)} answers available in {answers_path}")
     if args.answers_only:
         return 0
