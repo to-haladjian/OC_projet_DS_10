@@ -7,186 +7,181 @@ from pathlib import Path
 from typing import List, Dict, Optional, Union
 import logging
 import numpy as np
-from tqdm import tqdm # Ajout de tqdm
+from tqdm import tqdm
 
-# --- Importations pour OCR ---
+# --- Optional OCR imports (see requirements-ocr.txt) ---
 try:
     import fitz  # PyMuPDF
     from PIL import Image
     import easyocr
 
-    # Initialiser le lecteur EasyOCR une seule fois
-    logging.info("Initialisation du lecteur EasyOCR...")
-    reader = easyocr.Reader(['en', 'fr']) 
-    logging.info("Lecteur EasyOCR initialisé.")
+    # Initialize the EasyOCR reader once
+    logging.info("Initializing the EasyOCR reader...")
+    reader = easyocr.Reader(['en', 'fr'])
+    logging.info("EasyOCR reader initialized.")
 
 except ImportError as e:
-    logging.warning(f"Modules OCR (PyMuPDF, Pillow, easyocr) non installés ou erreur: {e}. L'OCR pour PDF ne sera pas disponible.")
+    logging.warning(f"OCR modules (PyMuPDF, Pillow, easyocr) not installed or failed: {e}. PDF OCR will be unavailable.")
     fitz = None
     Image = None
     easyocr = None
     reader = None
 except Exception as e:
-    logging.error(f"Erreur inattendue lors du chargement des modules/modèle OCR: {e}")
+    logging.error(f"Unexpected error while loading OCR modules/model: {e}")
     fitz = None
     Image = None
     easyocr = None
     reader = None
 
-# Configuration du logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
-# --- Fonctions d'extraction de texte ---
+# --- Text extraction helpers ---
 
 def extract_text_from_pdf_with_ocr(file_path: str) -> Optional[str]:
-    """Extrait le texte d'un fichier PDF en utilisant l'OCR (EasyOCR)."""
+    """Extract text from a PDF using OCR (EasyOCR)."""
     if not fitz or not reader:
-        logging.warning("Modules/Modèle OCR non disponibles. Impossible d'effectuer l'OCR.")
+        logging.warning("OCR modules/model unavailable. Cannot run OCR.")
         return None
 
     text_content = []
     try:
         doc = fitz.open(file_path)
-        # Utiliser tqdm pour la barre de progression
-        for page_num in tqdm(range(len(doc)), desc=f"OCR de {os.path.basename(file_path)}"):
+        for page_num in tqdm(range(len(doc)), desc=f"OCR of {os.path.basename(file_path)}"):
             page = doc.load_page(page_num)
-            pix = page.get_pixmap(matrix=fitz.Matrix(2, 2)) # Augmenter la résolution pour l'OCR
+            pix = page.get_pixmap(matrix=fitz.Matrix(2, 2))  # upscale for better OCR
             img = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-            
+
             try:
                 img_np = np.array(img)
                 results = reader.readtext(img_np)
                 page_text = "\n".join([res[1] for res in results])
                 text_content.append(page_text)
-                # logging.info(f"OCR effectuée sur la page {page_num + 1} de {file_path} avec EasyOCR") # Commenté pour éviter le spam de logs avec tqdm
             except Exception as ocr_e:
-                logging.error(f"Erreur lors de l'OCR de la page {page_num + 1} de {file_path} avec EasyOCR: {ocr_e}")
+                logging.error(f"OCR error on page {page_num + 1} of {file_path}: {ocr_e}")
                 continue
 
         doc.close()
         full_text = "\n".join(text_content).strip()
         if full_text:
-            logging.info(f"Texte extrait via OCR de PDF: {file_path} ({len(full_text)} caractères)")
+            logging.info(f"Text extracted via OCR from PDF: {file_path} ({len(full_text)} characters)")
             return full_text
         else:
-            logging.warning(f"Aucun texte significatif extrait via OCR de {file_path}.")
+            logging.warning(f"No significant text extracted via OCR from {file_path}.")
             return None
     except Exception as e:
-        logging.error(f"Erreur lors de l'ouverture ou du traitement OCR du PDF {file_path}: {e}")
+        logging.error(f"Failed to open or OCR the PDF {file_path}: {e}")
         return None
 
 def extract_text_from_pdf(file_path: str) -> Optional[str]:
-    """Extrait le texte d'un fichier PDF, avec fallback OCR si peu de texte est trouvé."""
+    """Extract text from a PDF, falling back to OCR when little text is found."""
     try:
         from PyPDF2 import PdfReader
-        reader = PdfReader(file_path)
-        text = "".join(page.extract_text() + "\n" for page in reader.pages if page.extract_text())
-        
-        if len(text.strip()) < 100: # Si très peu de texte est extrait, tenter l'OCR
-            logging.info(f"Peu de texte trouvé dans {file_path} via extraction standard ({len(text.strip())} caractères). Tentative d'OCR...")
+        pdf_reader = PdfReader(file_path)
+        text = "".join(page.extract_text() + "\n" for page in pdf_reader.pages if page.extract_text())
+
+        if len(text.strip()) < 100:  # almost nothing extracted: likely a scanned PDF
+            logging.info(f"Little text found in {file_path} via standard extraction ({len(text.strip())} characters). Trying OCR...")
             ocr_text = extract_text_from_pdf_with_ocr(file_path)
             if ocr_text:
                 return ocr_text
             else:
-                logging.warning(f"L'OCR n'a pas non plus produit de texte significatif pour {file_path}.")
-                return text # Retourne le peu de texte trouvé ou vide
-        
-        logging.info(f"Texte extrait de PDF: {file_path} ({len(text)} caractères)")
+                logging.warning(f"OCR did not produce significant text for {file_path} either.")
+                return text  # return the little text found, possibly empty
+
+        logging.info(f"Text extracted from PDF: {file_path} ({len(text)} characters)")
         return text
     except Exception as e:
-        logging.error(f"Erreur extraction PDF {file_path}: {e}. Tentative d'OCR en dernier recours...")
-        # Si l'extraction standard échoue complètement, tenter l'OCR
+        logging.error(f"PDF extraction error {file_path}: {e}. Trying OCR as a last resort...")
         ocr_text = extract_text_from_pdf_with_ocr(file_path)
         if ocr_text:
             return ocr_text
         else:
-            logging.warning(f"L'OCR n'a pas non plus produit de texte significatif après échec de l'extraction standard pour {file_path}.")
+            logging.warning(f"OCR did not produce significant text after standard extraction failed for {file_path}.")
             return None
 
 
 def extract_text_from_docx(file_path: str) -> Optional[str]:
-    """Extrait le texte d'un fichier Word DOCX."""
+    """Extract text from a Word DOCX file."""
     try:
         import docx
         doc = docx.Document(file_path)
         text = "\n".join(para.text for para in doc.paragraphs if para.text)
-        logging.info(f"Texte extrait de DOCX: {file_path} ({len(text)} caractères)")
+        logging.info(f"Text extracted from DOCX: {file_path} ({len(text)} characters)")
         return text
     except Exception as e:
-        logging.error(f"Erreur extraction DOCX {file_path}: {e}")
+        logging.error(f"DOCX extraction error {file_path}: {e}")
         return None
 
 def extract_text_from_txt(file_path: str) -> Optional[str]:
-    """Extrait le texte d'un fichier texte brut."""
+    """Extract text from a plain text file."""
     try:
         with open(file_path, 'r', encoding='utf-8', errors='ignore') as f:
             text = f.read()
-        logging.info(f"Texte extrait de TXT: {file_path} ({len(text)} caractères)")
+        logging.info(f"Text extracted from TXT: {file_path} ({len(text)} characters)")
         return text
     except Exception as e:
-        logging.error(f"Erreur extraction TXT {file_path}: {e}")
+        logging.error(f"TXT extraction error {file_path}: {e}")
         return None
 
 def extract_text_from_csv(file_path: str) -> Optional[str]:
-    """Extrait le texte d'un fichier CSV (convertit en string)."""
+    """Extract text from a CSV file (stringified DataFrame)."""
     try:
         import pandas as pd
         try:
             df = pd.read_csv(file_path)
         except UnicodeDecodeError:
-            df = pd.read_csv(file_path, encoding='latin1') # Essayer un autre encodage courant
+            df = pd.read_csv(file_path, encoding='latin1')  # common alternative encoding
         except Exception as read_e:
-             logging.warning(f"Erreur lecture CSV {file_path}: {read_e}. Tentative avec séparateur ';'")
-             try:
-                 df = pd.read_csv(file_path, sep=';')
-             except UnicodeDecodeError:
-                  df = pd.read_csv(file_path, sep=';', encoding='latin1')
-             except Exception as read_e2:
-                   logging.error(f"Impossible de lire le CSV {file_path}: {read_e2}")
-                   return None
+            logging.warning(f"CSV read error {file_path}: {read_e}. Trying ';' separator")
+            try:
+                df = pd.read_csv(file_path, sep=';')
+            except UnicodeDecodeError:
+                df = pd.read_csv(file_path, sep=';', encoding='latin1')
+            except Exception as read_e2:
+                logging.error(f"Cannot read CSV {file_path}: {read_e2}")
+                return None
 
         text = df.to_string()
-        logging.info(f"Texte extrait de CSV: {file_path} ({len(text)} caractères)")
+        logging.info(f"Text extracted from CSV: {file_path} ({len(text)} characters)")
         return text
     except ImportError:
-        logging.warning("Pandas non installé. Impossible de lire les fichiers CSV.")
+        logging.warning("Pandas not installed. Cannot read CSV files.")
         return None
     except Exception as e:
-        logging.error(f"Erreur extraction CSV {file_path}: {e}")
+        logging.error(f"CSV extraction error {file_path}: {e}")
         return None
 
 def extract_text_from_excel(file_path: str) -> Optional[Union[str, Dict[str, str]]]:
-    """Extrait le texte de chaque feuille d'un fichier Excel."""
+    """Extract the text of every sheet of an Excel file."""
     try:
         import pandas as pd
-        # Lire toutes les feuilles dans un dictionnaire de DataFrames
         excel_file = pd.ExcelFile(file_path)
         sheets_data = {}
         for sheet_name in excel_file.sheet_names:
             df = excel_file.parse(sheet_name)
             sheets_data[sheet_name] = df.to_string()
-        
-        logging.info(f"Texte extrait de {len(sheets_data)} feuille(s) dans Excel: {file_path}")
-        # Si une seule feuille, retourne directement le texte pour la compatibilité
+
+        logging.info(f"Text extracted from {len(sheets_data)} sheet(s) in Excel: {file_path}")
+        # Single sheet: return the text directly for backward compatibility
         if len(sheets_data) == 1:
             return list(sheets_data.values())[0]
         return sheets_data
     except ImportError:
-        logging.warning("Pandas ou openpyxl non installé. Impossible de lire les fichiers Excel.")
+        logging.warning("Pandas or openpyxl not installed. Cannot read Excel files.")
         return None
     except Exception as e:
-        logging.error(f"Erreur extraction Excel {file_path}: {e}")
+        logging.error(f"Excel extraction error {file_path}: {e}")
         return None
 
-# --- Fonctions de chargement ---
+# --- Loading helpers ---
 
 def download_and_extract_zip(url: str, output_dir: str) -> bool:
-    """Télécharge un fichier ZIP depuis une URL et l'extrait."""
+    """Download a ZIP file from a URL and extract it."""
     if not url:
-        logging.warning("Aucune URL fournie pour le téléchargement.")
+        logging.warning("No URL provided for download.")
         return False
     try:
-        logging.info(f"Téléchargement des données depuis {url}...")
+        logging.info(f"Downloading data from {url}...")
         response = requests.get(url, stream=True)
         response.raise_for_status()
 
@@ -194,39 +189,39 @@ def download_and_extract_zip(url: str, output_dir: str) -> bool:
         output_path.mkdir(parents=True, exist_ok=True)
 
         with zipfile.ZipFile(io.BytesIO(response.content)) as z:
-            logging.info(f"Extraction du contenu dans {output_dir}...")
+            logging.info(f"Extracting content into {output_dir}...")
             z.extractall(output_dir)
-        logging.info("Téléchargement et extraction terminés.")
+        logging.info("Download and extraction finished.")
         return True
     except requests.exceptions.RequestException as e:
-        logging.error(f"Erreur de téléchargement: {e}")
+        logging.error(f"Download error: {e}")
         return False
     except zipfile.BadZipFile:
-        logging.error("Le fichier téléchargé n'est pas un ZIP valide.")
+        logging.error("The downloaded file is not a valid ZIP.")
         return False
     except Exception as e:
-        logging.error(f"Erreur inattendue lors du téléchargement/extraction: {e}")
+        logging.error(f"Unexpected error during download/extraction: {e}")
         return False
 
 def load_and_parse_files(input_dir: str) -> List[Dict[str, any]]:
     """
-    Charge et parse récursivement les fichiers d'un répertoire.
-    Retourne une liste de dictionnaires, chacun représentant un document.
+    Recursively load and parse the files of a directory.
+    Returns a list of dicts, one per document.
     """
     documents = []
     input_path = Path(input_dir)
     if not input_path.is_dir():
-        logging.error(f"Le répertoire d'entrée '{input_dir}' n'existe pas.")
+        logging.error(f"Input directory '{input_dir}' does not exist.")
         return []
 
-    logging.info(f"Parcours du répertoire source: {input_dir}")
+    logging.info(f"Walking source directory: {input_dir}")
     for file_path in input_path.rglob("*.*"):
         if file_path.is_file():
             relative_path = file_path.relative_to(input_path)
             source_folder = relative_path.parts[0] if len(relative_path.parts) > 1 else "root"
             ext = file_path.suffix.lower()
-            
-            logging.debug(f"Traitement du fichier: {relative_path} (Dossier source: {source_folder})")
+
+            logging.debug(f"Processing file: {relative_path} (source folder: {source_folder})")
 
             extracted_content = None
             if ext == ".pdf":
@@ -239,16 +234,15 @@ def load_and_parse_files(input_dir: str) -> List[Dict[str, any]]:
                 extracted_content = extract_text_from_csv(str(file_path))
             elif ext in [".xlsx", ".xls"]:
                 extracted_content = extract_text_from_excel(str(file_path))
-            # Suppression de la gestion des fichiers HTML
             else:
-                logging.warning(f"Type de fichier non supporté ignoré: {relative_path}")
+                logging.warning(f"Unsupported file type ignored: {relative_path}")
                 continue
 
             if not extracted_content:
-                logging.warning(f"Aucun contenu n'a pu être extrait de {relative_path}")
+                logging.warning(f"No content could be extracted from {relative_path}")
                 continue
-            
-            # Si c'est un dictionnaire (plusieurs feuilles Excel), créer un doc par feuille
+
+            # A dict means several Excel sheets: create one document per sheet
             if isinstance(extracted_content, dict):
                 for sheet_name, text in extracted_content.items():
                     documents.append({
@@ -261,8 +255,8 @@ def load_and_parse_files(input_dir: str) -> List[Dict[str, any]]:
                             "full_path": str(file_path.resolve())
                         }
                     })
-            else: # Pour tous les autres types de fichiers
-                 documents.append({
+            else:  # every other file type
+                documents.append({
                     "page_content": extracted_content,
                     "metadata": {
                         "source": str(relative_path),
@@ -272,5 +266,5 @@ def load_and_parse_files(input_dir: str) -> List[Dict[str, any]]:
                     }
                 })
 
-    logging.info(f"{len(documents)} documents chargés et parsés.")
+    logging.info(f"{len(documents)} documents loaded and parsed.")
     return documents

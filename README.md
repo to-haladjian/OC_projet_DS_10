@@ -56,13 +56,13 @@ MISTRAL_API_KEY=votre_clé_api_mistral
 ├── MistralChat.py          # Application Streamlit principale
 ├── indexer.py              # Script pour indexer les documents
 ├── inputs/                 # Dossier pour les documents sources
-├── vector_db/              # Dossier pour l'index FAISS et les chunks
-├── database/               # Base de données SQLite pour les interactions
+├── vector_db/              # Dossier pour l'index FAISS et les chunks (généré)
+├── requirements.txt        # Dépendances (versions épinglées)
+├── requirements-ocr.txt    # Dépendances OCR optionnelles (PDF scannés)
 └── utils/                  # Modules utilitaires
     ├── config.py           # Configuration de l'application
-    ├── database.py         # Gestion de la base de données
-    └── vector_store.py     # Gestion de l'index vectoriel
-
+    ├── data_loader.py      # Extraction de texte (PDF/OCR, DOCX, TXT, CSV, XLSX)
+    └── vector_store.py     # Gestion de l'index vectoriel FAISS
 ```
 
 ## Utilisation
@@ -111,19 +111,15 @@ Gère l'index vectoriel FAISS et la recherche sémantique :
 - Génération des embeddings avec Mistral
 - Création et interrogation de l'index FAISS
 
-### `utils/query_classifier.py`
+### `utils/data_loader.py`
 
-Détermine si une requête nécessite une recherche RAG :
-- Analyse des mots-clés
-- Classification avec le modèle Mistral
-- Détection des questions spécifiques vs générales
+Extrait le texte des documents sources :
+- PDF avec fallback OCR (EasyOCR) pour les documents scannés
+- DOCX, TXT, CSV et Excel (une entrée par feuille)
 
-### `utils/database.py`
-
-Gère la base de données SQLite pour les interactions :
-- Enregistrement des questions et réponses
-- Stockage des feedbacks utilisateurs
-- Récupération des statistiques
+> ⚠️ Les PDF fournis (`inputs/Reddit *.pdf`) n'ont pas de couche texte : l'OCR
+> est nécessaire pour reconstruire l'index. Installez `requirements-ocr.txt`
+> uniquement dans ce cas (dépendances lourdes, PyTorch).
 
 ## Personnalisation
 
