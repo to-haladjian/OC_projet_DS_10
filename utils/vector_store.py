@@ -10,6 +10,9 @@ from typing import Dict, List, Optional
 from mistralai.client import Mistral, errors
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_core.documents import Document  # expected input format of the splitter
+from pydantic import ValidationError
+
+from .models import Chunk, SearchResult
 
 from .config import (
     MISTRAL_API_KEY, EMBEDDING_MODEL, EMBEDDING_BATCH_SIZE,
@@ -66,7 +69,7 @@ class VectorStoreManager:
             logging.info(f"  Document '{doc['metadata'].get('filename', 'N/A')}' split into {len(chunks)} chunks.")
 
             for i, chunk in enumerate(chunks):
-                all_chunks.append({
+                candidate = {
                     "id": f"{doc_counter}_{i}",
                     "text": chunk.page_content,
                     "metadata": {
@@ -74,9 +77,14 @@ class VectorStoreManager:
                         "chunk_id_in_doc": i,
                         "start_index": chunk.metadata.get("start_index", -1)
                     }
-                })
+                }
+                # Pydantic gate: reject empty/malformed chunks before embedding
+                try:
+                    all_chunks.append(Chunk.model_validate(candidate).model_dump())
+                except ValidationError as e:
+                    logging.warning(f"Chunk {candidate['id']} rejected by validation: {e.errors()[0]['msg']}")
 
-        logging.info(f"Created {len(all_chunks)} chunks in total.")
+        logging.info(f"Created {len(all_chunks)} validated chunks in total.")
         return all_chunks
 
     def _embed_texts(self, texts: List[str]) -> List[List[float]]:
@@ -235,12 +243,17 @@ class VectorStoreManager:
                         logging.debug(f"Chunk filtered out (score {similarity:.2f}% < min {min_score_percent:.2f}%)")
                         continue
 
-                    results.append({
-                        "score": similarity,
-                        "raw_score": raw_score,
-                        "text": chunk["text"],
-                        "metadata": chunk["metadata"]  # source, category, chunk_id_in_doc, start_index...
-                    })
+                    # Pydantic gate: guarantee the shape of what leaves retrieval
+                    try:
+                        result = SearchResult(
+                            score=similarity,
+                            raw_score=raw_score,
+                            text=chunk["text"],
+                            metadata=chunk["metadata"],  # source, category, chunk_id_in_doc...
+                        )
+                        results.append(result.model_dump())
+                    except ValidationError as e:
+                        logging.warning(f"Search result for chunk {chunk.get('id')} rejected: {e.errors()[0]['msg']}")
 
             # Highest similarity first, capped at k results
             results.sort(key=lambda x: x["score"], reverse=True)

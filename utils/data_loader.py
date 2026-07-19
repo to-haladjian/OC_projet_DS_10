@@ -7,7 +7,10 @@ from pathlib import Path
 from typing import List, Dict, Optional, Union
 import logging
 import numpy as np
+from pydantic import ValidationError
 from tqdm import tqdm
+
+from .models import SourceDocument
 
 # --- Optional OCR imports (see requirements-ocr.txt) ---
 try:
@@ -266,5 +269,16 @@ def load_and_parse_files(input_dir: str) -> List[Dict[str, any]]:
                     }
                 })
 
-    logging.info(f"{len(documents)} documents loaded and parsed.")
-    return documents
+    # Pydantic gate: only structurally valid, non-empty documents may enter
+    # the indexing pipeline. Invalid ones are dropped and reported.
+    valid_documents = []
+    for doc in documents:
+        try:
+            validated = SourceDocument.model_validate(doc)
+            valid_documents.append(validated.model_dump())
+        except ValidationError as e:
+            source = doc.get("metadata", {}).get("source", "unknown")
+            logging.warning(f"Document '{source}' rejected by validation: {e.error_count()} error(s) - {e.errors()[0]['msg']}")
+
+    logging.info(f"{len(valid_documents)}/{len(documents)} documents loaded, parsed and validated.")
+    return valid_documents
