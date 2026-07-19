@@ -122,6 +122,30 @@
       "category": "numeric"
     },
     {
+      "id": "mixed-01",
+      "question": "Les fans disent que Julius Randle use physiquement ses adversaires : quelles sont ses statistiques de points et de rebonds cette saison ?",
+      "ground_truth": "Selon les fans, son jeu physique (« bully ball ») use les défenseurs, dont LeBron. En saison régulière 2024-25, Julius Randle (Minnesota) totalise 1290 points et 490 rebonds en 69 matchs.",
+      "category": "mixed"
+    },
+    {
+      "id": "mixed-02",
+      "question": "Anthony Edwards impressionne les fans en playoffs : combien de points a-t-il marqués en saison régulière et avec quel pourcentage à 3 points ?",
+      "ground_truth": "Les fans le décrivent comme une machine (« a machine as expected »). En saison régulière, il a marqué 2180 points avec 39,5 % de réussite à 3 points en 79 matchs.",
+      "category": "mixed"
+    },
+    {
+      "id": "mixed-03",
+      "question": "Qui est le meilleur marqueur de la saison régulière, et que disent les discussions Reddit des meilleures équipes de ces playoffs ?",
+      "ground_truth": "Shai Gilgeous-Alexander (OKC) est le meilleur marqueur avec 2485 points. Côté playoffs, un thread Reddit discute du fait que les deux meilleures équipes selon les statistiques peuvent se retrouver en Finals, et les fans citent des équipes surprenantes comme les Timberwolves.",
+      "category": "mixed"
+    },
+    {
+      "id": "mixed-04",
+      "question": "Reggie Miller apparaît-il dans les statistiques de la saison 2024-25, et pourquoi les fans parlent-ils encore de lui ?",
+      "ground_truth": "Non : Reggie Miller est retraité et absent de la base de statistiques 2024-25. Les fans en parlent pour débattre de son efficacité historique en playoffs (première option la plus efficace selon un thread, avec un rTS très élevé sur son prime 1991-2002).",
+      "category": "mixed"
+    },
+    {
       "id": "oos-01",
       "question": "Quel joueur a le meilleur pourcentage de réussite à 3 points sur les 5 derniers matchs ?",
       "ground_truth": "Les données disponibles sont des agrégats de saison régulière, sans détail match par match : l'assistant doit indiquer qu'il ne peut pas répondre à la granularité « 5 derniers matchs ».",
