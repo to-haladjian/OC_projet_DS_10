@@ -1,12 +1,18 @@
-# MistralChat.py (RAG version)
+# scripts/MistralChat.py (RAG version)
 """Streamlit UI for the SportSee NBA assistant.
 
 The UI is a thin layer: retrieval + generation live in utils/rag_chain.py so
-the exact same chain is exercised by the app and by evaluate_ragas.py.
+the exact same chain is exercised by the app and by scripts/evaluate_ragas.py.
 """
 import logging
+import sys
+from pathlib import Path
 
 import streamlit as st
+
+# Allow `streamlit run scripts/MistralChat.py`: add the project root to sys.path
+# so the `utils` package resolves (Streamlit puts the script's own dir first).
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 try:
     from utils.config import APP_TITLE, MISTRAL_API_KEY, MODEL_NAME, NAME, SEARCH_K
@@ -28,7 +34,7 @@ def get_rag_chain():
         chain = RAGChain(k=SEARCH_K)
         if chain.vector_store.index is None or not chain.vector_store.document_chunks:
             st.error("L'index vectoriel ou les chunks n'ont pas pu être chargés.")
-            st.warning("Assurez-vous d'avoir exécuté 'python indexer.py' après avoir placé vos fichiers dans le dossier 'inputs'.")
+            st.warning("Assurez-vous d'avoir exécuté 'python scripts/indexer.py' après avoir placé vos fichiers dans le dossier 'inputs'.")
             return None
         logging.info(f"RAG chain ready ({chain.vector_store.index.ntotal} vectors).")
         return chain

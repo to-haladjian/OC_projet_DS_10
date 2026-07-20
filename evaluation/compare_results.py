@@ -131,7 +131,7 @@ def main() -> int:
 
     for path in (args.v1, args.v2):
         if not path.exists():
-            print(f"ERROR: {path} not found. Run evaluate_ragas.py first "
+            print(f"ERROR: {path} not found. Run scripts/evaluate_ragas.py first "
                   f"(--no-sql-tool --tag v1, then --tag v2).", file=sys.stderr)
             return 1
 

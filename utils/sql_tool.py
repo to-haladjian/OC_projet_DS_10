@@ -1,4 +1,4 @@
-# sql_tool.py
+# utils/sql_tool.py
 """LangChain SQL tool: natural-language question -> SQL -> result rows.
 
 Pipeline: the question is turned into a single SELECT statement by a Mistral

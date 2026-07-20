@@ -1,4 +1,4 @@
-# evaluate_ragas.py
+# scripts/evaluate_ragas.py
 """RAGAS evaluation harness for the SportSee RAG assistant.
 
 Runs the RAG chain on the business test set (evaluation/testset.json), then
@@ -10,8 +10,8 @@ context precision, context recall) using a Mistral judge, and produces:
 - evaluation/summary_<tag>.csv   : mean scores per test category
 
 Usage:
-    python evaluate_ragas.py                 # tag v1, defaults
-    python evaluate_ragas.py --tag v2 --k 5  # second evaluation round
+    python scripts/evaluate_ragas.py                 # tag v1, defaults
+    python scripts/evaluate_ragas.py --tag v2 --k 5  # second evaluation round
 
 Free-tier notes: the Mistral "Experiment" plan allows ~1 request/second, so
 generation is sequential and RAGAS runs with max_workers=1. A full run takes
@@ -26,6 +26,10 @@ from pathlib import Path
 
 import logfire
 import pandas as pd
+
+# Allow running as `python scripts/evaluate_ragas.py`: add the project root to
+# sys.path so the `utils` package resolves regardless of the working directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from utils.config import MISTRAL_API_KEY
 from utils.models import TestSet

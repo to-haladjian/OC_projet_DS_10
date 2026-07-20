@@ -40,11 +40,11 @@ check: ## Valide la configuration Poetry
 # --------------------------------------------------------------------------- #
 .PHONY: index
 index: ## Construit l'index FAISS (PDF/XLSX -> chunks -> embeddings)
-	$(RUN) python indexer.py
+	$(RUN) python scripts/indexer.py
 
 .PHONY: db
 db: ## Charge l'Excel dans SQLite (validation Pydantic)
-	$(RUN) python load_excel_to_db.py
+	$(RUN) python scripts/load_excel_to_db.py
 
 .PHONY: prepare
 prepare: index db ## Prépare toutes les données (index FAISS + base SQLite)
@@ -54,18 +54,18 @@ prepare: index db ## Prépare toutes les données (index FAISS + base SQLite)
 # --------------------------------------------------------------------------- #
 .PHONY: run
 run: ## Lance l'interface Streamlit (http://localhost:8501)
-	$(RUN) streamlit run MistralChat.py
+	$(RUN) streamlit run scripts/MistralChat.py
 
 # --------------------------------------------------------------------------- #
 # Évaluation
 # --------------------------------------------------------------------------- #
 .PHONY: eval-v1
 eval-v1: ## Évalue le système v1 (RAG seul)
-	$(RUN) python evaluate_ragas.py --tag v1 --no-sql-tool
+	$(RUN) python scripts/evaluate_ragas.py --tag v1 --no-sql-tool
 
 .PHONY: eval-v2
 eval-v2: ## Évalue le système v2 (RAG + Tool SQL)
-	$(RUN) python evaluate_ragas.py --tag v2
+	$(RUN) python scripts/evaluate_ragas.py --tag v2
 
 .PHONY: eval
 eval: eval-v1 eval-v2 ## Lance les deux évaluations (v1 puis v2)

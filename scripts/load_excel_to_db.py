@@ -1,4 +1,4 @@
-# load_excel_to_db.py
+# scripts/load_excel_to_db.py
 """Ingestion pipeline: Excel workbook -> validated rows -> SQLite database.
 
 Steps:
@@ -13,7 +13,7 @@ Steps:
    text stays in the FAISS vector store).
 
 Usage:
-    python load_excel_to_db.py [--excel PATH] [--season 2024-25]
+    python scripts/load_excel_to_db.py [--excel PATH] [--season 2024-25]
 """
 import argparse
 import datetime
@@ -27,6 +27,10 @@ import pandas as pd
 from pydantic import ValidationError
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
+
+# Allow running as `python scripts/load_excel_to_db.py`: add the project root to
+# sys.path so the `utils` package resolves regardless of the working directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from utils.config import DATABASE_DIR, DATABASE_URL, DOCUMENT_CHUNKS_FILE
 from utils.db_models import Base, Match, Player, PlayerStat, Report, Team

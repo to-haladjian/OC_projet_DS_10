@@ -13,18 +13,18 @@ Pydantic Logfire**.
 ```mermaid
 flowchart LR
     subgraph Préparation
-        A[inputs/ PDF + XLSX] -->|indexer.py| B[(vector_db/ FAISS)]
-        A -->|load_excel_to_db.py| C[(database/sportsee.db)]
+        A[inputs/ PDF + XLSX] -->|scripts/indexer.py| B[(vector_db/ FAISS)]
+        A -->|scripts/load_excel_to_db.py| C[(database/sportsee.db)]
     end
     subgraph Chaîne RAG
         Q[Question] --> R[RAGChain]
         R -->|recherche sémantique| B
-        R -->|question chiffrée| T[sql_tool.py]
+        R -->|question chiffrée| T[utils/sql_tool.py]
         T --> C
         R --> P[Agent Pydantic AI\noutput_type=RAGAnswer]
     end
-    P --> UI[MistralChat.py Streamlit]
-    P --> E[evaluate_ragas.py RAGAS]
+    P --> UI[scripts/MistralChat.py Streamlit]
+    P --> E[scripts/evaluate_ragas.py RAGAS]
     R -.traces.-> L[Pydantic Logfire]
 ```
 
@@ -52,7 +52,7 @@ poetry install                                    # crée le venv et installe le
 cp .env.example .env                              # puis renseigner MISTRAL_API_KEY
 ```
 
-Préfixez les commandes par `poetry run` (ex. `poetry run streamlit run MistralChat.py`)
+Préfixez les commandes par `poetry run` (ex. `poetry run streamlit run scripts/MistralChat.py`)
 ou ouvrez un shell dans le venv avec `poetry env activate`.
 
 - Clé API Mistral (tier gratuit « Experiment ») : [console.mistral.ai](https://console.mistral.ai/)
@@ -72,30 +72,31 @@ puis `make compare` (évaluation). Les commandes détaillées ci-dessous restent
 
 ```bash
 # 1. Préparation des données
-poetry run python indexer.py            # PDF/XLSX -> chunks validés -> embeddings -> FAISS
-poetry run python load_excel_to_db.py   # XLSX -> validation Pydantic -> SQLite
+poetry run python scripts/indexer.py            # PDF/XLSX -> chunks validés -> embeddings -> FAISS
+poetry run python scripts/load_excel_to_db.py   # XLSX -> validation Pydantic -> SQLite
 
 # 2. Application
-poetry run streamlit run MistralChat.py # http://localhost:8501
+poetry run streamlit run scripts/MistralChat.py # http://localhost:8501
 
 # 3. Évaluation (étapes 1 et 3 de la mission)
-poetry run python evaluate_ragas.py --tag v1 --no-sql-tool   # système v1 : RAG seul
-poetry run python evaluate_ragas.py --tag v2                 # système v2 : RAG + Tool SQL
+poetry run python scripts/evaluate_ragas.py --tag v1 --no-sql-tool   # système v1 : RAG seul
+poetry run python scripts/evaluate_ragas.py --tag v2                 # système v2 : RAG + Tool SQL
 poetry run python evaluation/compare_results.py              # tableaux + graphiques v1 vs v2
 ```
 
-`evaluate_ragas.py` met en cache chaque réponse (`evaluation/answers_<tag>.json`) :
+`scripts/evaluate_ragas.py` met en cache chaque réponse (`evaluation/answers_<tag>.json`) :
 un run interrompu par le rate limit reprend là où il s'était arrêté.
 
 ## Structure du projet
 
 ```
 .
-├── MistralChat.py            # UI Streamlit (couche fine sur la chaîne RAG)
-├── indexer.py                # Préparation : documents -> index FAISS
-├── load_excel_to_db.py       # Préparation : Excel -> SQLite (validation Pydantic)
-├── sql_tool.py               # Tool LangChain text-to-SQL (few-shot + garde-fous)
-├── evaluate_ragas.py         # Évaluation RAGAS (juge mistral-large)
+├── Makefile                  # Raccourcis `make` pour chaque étape du pipeline
+├── scripts/                  # Points d'entrée exécutables (lancés depuis la racine)
+│   ├── MistralChat.py        # UI Streamlit (couche fine sur la chaîne RAG)
+│   ├── indexer.py            # Préparation : documents -> index FAISS
+│   ├── load_excel_to_db.py   # Préparation : Excel -> SQLite (validation Pydantic)
+│   └── evaluate_ragas.py     # Évaluation RAGAS (juge mistral-large)
 ├── evaluation/
 │   ├── testset.json          # 28 questions métier catégorisées + ground truths
 │   └── compare_results.py    # Comparatif v1/v2 (tableaux + PNG)
@@ -106,6 +107,7 @@ un run interrompu par le rate limit reprend là où il s'était arrêté.
 │   ├── data_loader.py        # Extraction PDF (OCR) / DOCX / TXT / CSV / XLSX
 │   ├── vector_store.py       # Index FAISS + embeddings Mistral
 │   ├── rag_chain.py          # Chaîne RAG headless (agent Pydantic AI + tool)
+│   ├── sql_tool.py           # Tool LangChain text-to-SQL (few-shot + garde-fous)
 │   ├── db_models.py          # Schéma SQLAlchemy (teams, players, stats, matches, reports)
 │   └── observability.py      # Configuration Logfire
 ├── inputs/                   # Données de la mission (4 PDF + regular NBA.xlsx)

@@ -92,7 +92,7 @@ l'UI web Logfire.
 
 ### 3.5 Résultats v1
 
-> ⚠️ **À compléter après exécution** (`python evaluate_ragas.py --tag v1
+> ⚠️ **À compléter après exécution** (`python scripts/evaluate_ragas.py --tag v1
 > --no-sql-tool`) : insérer `evaluation/summary_v1.csv` et commenter les scores
 > par catégorie (attendu : bons scores `simple`, faibles scores `numeric`).
 
@@ -106,7 +106,7 @@ SQLite (`database/sportsee.db`, SQLAlchemy 2.0) : `teams` (30), `players`
 dans le vector store), `matches` (prêt, **vide** : aucune donnée match par
 match fournie). Schéma détaillé et exemples de requêtes dans le README.
 
-### 4.2 Ingestion validée (`load_excel_to_db.py`)
+### 4.2 Ingestion validée (`scripts/load_excel_to_db.py`)
 
 Anomalies **réellement détectées** par la validation Pydantic sur les données
 livrées :
@@ -118,7 +118,7 @@ livrées :
 | `OREB + DREB ≠ REB` sur **206/569 lignes** (ex. Jokić : 203+693=896≠889) | conservées, anomalie **journalisée** (règle souple) |
 | Noms altérés (« A,J, Lawson ») | conservés ; le tool utilise `LIKE` pour les noms |
 
-### 4.3 Tool SQL (`sql_tool.py`)
+### 4.3 Tool SQL (`utils/sql_tool.py`)
 
 Text-to-SQL LangChain : schéma + 5 exemples few-shot dans le prompt
 (classement, filtre anti-bruit `GP >= 40`, comparaison de joueurs, agrégation

@@ -1,7 +1,13 @@
-# indexer.py
+# scripts/indexer.py
 import argparse
 import logging
+import sys
+from pathlib import Path
 from typing import Optional
+
+# Allow running as `python scripts/indexer.py`: add the project root to sys.path
+# so the `utils` package resolves regardless of the working directory.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from utils.config import INPUT_DIR
 from utils.data_loader import download_and_extract_zip, load_and_parse_files

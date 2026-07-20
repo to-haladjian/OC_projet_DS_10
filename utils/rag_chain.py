@@ -1,7 +1,7 @@
 # utils/rag_chain.py
 """Headless RAG chain: retrieval + structured generation.
 
-Extracted from MistralChat.py so the same chain can be driven by the
+Extracted from scripts/MistralChat.py so the same chain can be driven by the
 Streamlit UI, the RAGAS evaluation script, or any batch job. The LLM output
 is forced into the RAGAnswer schema through a Pydantic AI agent.
 """
@@ -82,7 +82,7 @@ class RAGChain:
         tools = []
         instructions = INSTRUCTIONS
         if enable_sql_tool:
-            from sql_tool import query_stats_database
+            from utils.sql_tool import query_stats_database
             tools.append(query_stats_database)
             instructions += SQL_TOOL_INSTRUCTIONS
 
