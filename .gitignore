@@ -40,6 +40,8 @@ logs/
 *.swp
 *.swo
 *~
+# Fichiers de verrouillage Office (Excel/Word)
+~$*
 
 # Fichiers de données
 data/
