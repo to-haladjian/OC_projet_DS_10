@@ -44,33 +44,39 @@ flowchart LR
 
 ## Installation
 
+Dépendances gérées avec [Poetry](https://python-poetry.org/) (Python 3.13) —
+versions exactes verrouillées dans `poetry.lock` pour un environnement reproductible.
+
 ```bash
-python -m venv venv && source venv/bin/activate   # Windows: venv\Scripts\activate
-pip install -r requirements.txt
+poetry install                                    # crée le venv et installe les dépendances
 cp .env.example .env                              # puis renseigner MISTRAL_API_KEY
 ```
+
+Préfixez les commandes par `poetry run` (ex. `poetry run streamlit run MistralChat.py`)
+ou ouvrez un shell dans le venv avec `poetry env activate`.
 
 - Clé API Mistral (tier gratuit « Experiment ») : [console.mistral.ai](https://console.mistral.ai/)
 - Optionnel — export des traces : compte gratuit [Logfire](https://logfire.pydantic.dev/)
   et `LOGFIRE_TOKEN` dans `.env` (sans token, les traces s'affichent en console).
 - Les PDF fournis sont **scannés** (aucune couche texte) : la reconstruction de
-  l'index nécessite les dépendances OCR (`requirements-ocr.txt`, lourdes —
-  PyTorch). Inutile si `vector_db/` existe déjà.
+  l'index nécessite les dépendances OCR (groupe optionnel `ocr`, lourdes —
+  PyTorch), installées avec `poetry install --with ocr`. Inutile si `vector_db/`
+  existe déjà.
 
 ## Utilisation
 
 ```bash
 # 1. Préparation des données
-python indexer.py            # PDF/XLSX -> chunks validés -> embeddings -> FAISS
-python load_excel_to_db.py   # XLSX -> validation Pydantic -> SQLite
+poetry run python indexer.py            # PDF/XLSX -> chunks validés -> embeddings -> FAISS
+poetry run python load_excel_to_db.py   # XLSX -> validation Pydantic -> SQLite
 
 # 2. Application
-streamlit run MistralChat.py # http://localhost:8501
+poetry run streamlit run MistralChat.py # http://localhost:8501
 
 # 3. Évaluation (étapes 1 et 3 de la mission)
-python evaluate_ragas.py --tag v1 --no-sql-tool   # système v1 : RAG seul
-python evaluate_ragas.py --tag v2                 # système v2 : RAG + Tool SQL
-python evaluation/compare_results.py              # tableaux + graphiques v1 vs v2
+poetry run python evaluate_ragas.py --tag v1 --no-sql-tool   # système v1 : RAG seul
+poetry run python evaluate_ragas.py --tag v2                 # système v2 : RAG + Tool SQL
+poetry run python evaluation/compare_results.py              # tableaux + graphiques v1 vs v2
 ```
 
 `evaluate_ragas.py` met en cache chaque réponse (`evaluation/answers_<tag>.json`) :

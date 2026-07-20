@@ -1,0 +1,68 @@
+[project]
+name = "sportsee-rag"
+version = "1.0.0"
+description = "Assistant RAG NBA (FAISS + Mistral) with a text-to-SQL tool, RAGAS evaluation and Pydantic Logfire tracing."
+readme = "README.md"
+requires-python = ">=3.13,<3.14"
+authors = [
+    { name = "Thomas-Oshagan Haladjian", email = "torph95@gmail.com" },
+]
+
+# Exact pins for a reproducible environment (Python 3.13), generated from the
+# tested venv. See poetry.lock for the fully resolved transitive tree.
+dependencies = [
+    # --- UI ---
+    "streamlit==1.59.2",
+    "streamlit-feedback==0.1.4",
+    # --- LLM, RAG & observability ---
+    "mistralai==2.7.0",
+    # langchain family kept on the 0.3.x line: ragas 0.4.3 breaks at import time
+    # against langchain-community/openai >= 1.x (removed modules)
+    "langchain==0.3.30",
+    "langchain-core==0.3.86",
+    "langchain-text-splitters==0.3.11",
+    "langchain-community==0.3.31",
+    "langchain-mistralai==0.2.12",
+    "langchain-openai==0.3.35",
+    "faiss-cpu==1.14.3",
+    "pydantic==2.13.4",
+    "pydantic-ai-slim[mistral]==2.13.0",
+    "logfire==4.37.0",
+    # --- Evaluation ---
+    "ragas==0.4.3",
+    "datasets==5.0.0",
+    # --- Data ---
+    "pandas==3.0.3",
+    "openpyxl==3.1.5",
+    "SQLAlchemy==2.0.51",
+    "PyPDF2==3.0.1",
+    "python-docx==1.2.0",
+    "matplotlib==3.11.1",
+    "tabulate==0.10.0",
+    # --- Misc ---
+    "python-dotenv==1.2.2",
+    "requests==2.34.2",
+    "tqdm==4.69.0",
+]
+
+[tool.poetry]
+# This is an application (top-level scripts + utils/), not an installable
+# library: skip building/installing the project itself.
+package-mode = false
+
+# Optional OCR fallback (utils/data_loader.py) to rebuild the FAISS index from
+# the scanned PDFs. Not installed by default (heavy — pulls PyTorch). Install
+# with: poetry install --with ocr
+# For a small install, fetch the CPU PyTorch wheels first:
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+[tool.poetry.group.ocr]
+optional = true
+
+[tool.poetry.group.ocr.dependencies]
+pymupdf = "1.26.3"
+pillow = "11.3.0"
+easyocr = "1.7.2"
+
+[build-system]
+requires = ["poetry-core>=2.0.0"]
+build-backend = "poetry.core.masonry.api"
