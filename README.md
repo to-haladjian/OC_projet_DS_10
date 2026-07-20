@@ -65,6 +65,11 @@ ou ouvrez un shell dans le venv avec `poetry env activate`.
 
 ## Utilisation
 
+Un `Makefile` fournit un raccourci pour chaque étape (`make help` liste toutes
+les cibles) : `make prepare` (données), `make run` (application), `make eval`
+puis `make compare` (évaluation). Les commandes détaillées ci-dessous restent
+équivalentes.
+
 ```bash
 # 1. Préparation des données
 poetry run python indexer.py            # PDF/XLSX -> chunks validés -> embeddings -> FAISS
