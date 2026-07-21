@@ -22,6 +22,7 @@ import json
 import logging
 import sys
 import warnings
+from typing import Optional
 from pathlib import Path
 
 import logfire
@@ -32,7 +33,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from utils.config import MISTRAL_API_KEY
-from utils.models import TestSet
+from utils.models import ThresholdSet, TestSet
 from utils.observability import setup_observability
 from utils.rag_chain import RAGChain
 
@@ -41,8 +42,20 @@ logger = logging.getLogger(__name__)
 
 EVAL_DIR = Path("evaluation")
 DEFAULT_TESTSET = EVAL_DIR / "testset.json"
+DEFAULT_THRESHOLDS = EVAL_DIR / "thresholds.json"
 DEFAULT_JUDGE = "mistral-large-latest"
 METRIC_COLUMNS = ["faithfulness", "answer_relevancy", "context_precision", "context_recall"]
+
+
+def load_thresholds(path: Path) -> Optional[ThresholdSet]:
+    """Load the performance expectations, if the file exists."""
+    if not path.exists():
+        logger.warning(f"No threshold file at {path}: scores will be reported without PASS/FAIL.")
+        return None
+    thresholds = ThresholdSet.model_validate_json(path.read_text(encoding="utf-8"))
+    logger.info(f"Thresholds loaded: "
+                f"{ {name: t.min for name, t in thresholds.global_.items()} }")
+    return thresholds
 
 
 def load_testset(path: Path) -> TestSet:
@@ -173,22 +186,56 @@ def run_ragas(answers: dict, judge_model: str, metric_names: list[str] | None = 
     return df
 
 
-def summarize(df: pd.DataFrame) -> pd.DataFrame:
-    """Mean metric scores per category, plus a global row."""
+def summarize(df: pd.DataFrame, thresholds: Optional[ThresholdSet] = None) -> pd.DataFrame:
+    """Mean metric scores per category, plus a global row.
+
+    When thresholds are provided, a PASS/FAIL column is added next to each
+    metric so the results are read against an expectation rather than in the
+    abstract.
+    """
     available = [c for c in METRIC_COLUMNS if c in df.columns]
     summary = df.groupby("category")[available].mean().round(3)
     summary.loc["ALL"] = df[available].mean().round(3)
-    return summary
+
+    if thresholds is None:
+        return summary
+
+    for metric in available:
+        verdicts = summary[metric].map(lambda score: thresholds.verdict(metric, score))
+        summary[f"{metric}_ok"] = verdicts.map({True: "PASS", False: "FAIL"}).fillna("-")
+    # Keep each verdict directly next to the score it judges
+    ordered = [col for metric in available for col in (metric, f"{metric}_ok")]
+    return summary[ordered]
+
+
+def report_threshold_gaps(summary: pd.DataFrame, thresholds: ThresholdSet) -> None:
+    """Log the metrics whose global mean falls below its expected minimum."""
+    failures = []
+    for metric, threshold in thresholds.global_.items():
+        if metric not in summary.columns or "ALL" not in summary.index:
+            continue
+        score = summary.loc["ALL", metric]
+        if thresholds.verdict(metric, score) is False:
+            failures.append(f"{metric}={score:.3f} < {threshold.min}")
+    if failures:
+        logger.warning(f"Thresholds not met globally: {'; '.join(failures)}")
+    else:
+        logger.info("All global thresholds met.")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="RAGAS evaluation of the SportSee RAG assistant")
     parser.add_argument("--testset", type=Path, default=DEFAULT_TESTSET)
+    parser.add_argument("--thresholds", type=Path, default=DEFAULT_THRESHOLDS,
+                        help="Performance expectations used to mark each metric PASS/FAIL")
     parser.add_argument("--tag", default="v1", help="Run tag used in output file names (v1, v2...)")
     parser.add_argument("--k", type=int, default=5, help="Number of chunks retrieved per question")
     parser.add_argument("--judge-model", default=DEFAULT_JUDGE)
     parser.add_argument("--answers-only", action="store_true",
                         help="Only generate/complete the answers cache, skip RAGAS scoring")
+    parser.add_argument("--summarize-only", action="store_true",
+                        help="Rebuild the summary from an existing results CSV (no API call). "
+                             "Use it after editing the thresholds.")
     parser.add_argument("--no-sql-tool", action="store_true",
                         help="Disable the SQL tool (evaluate the RAG-only v1 system)")
     parser.add_argument("--metrics", default=None,
@@ -206,14 +253,29 @@ def main() -> int:
             logger.error(f"Unknown metric(s): {unknown}. Valid: {METRIC_COLUMNS}")
             return 1
 
-    if not MISTRAL_API_KEY:
-        logger.error("MISTRAL_API_KEY is not set in .env: cannot run the evaluation.")
-        return 1
-
     EVAL_DIR.mkdir(exist_ok=True)
     answers_path = EVAL_DIR / f"answers_{args.tag}.json"
     results_path = EVAL_DIR / f"results_{args.tag}.csv"
     summary_path = EVAL_DIR / f"summary_{args.tag}.csv"
+
+    # Rebuilding a summary only reads an existing CSV: no API key needed.
+    if args.summarize_only:
+        if not results_path.exists():
+            logger.error(f"{results_path} not found: run the evaluation first.")
+            return 1
+        thresholds = load_thresholds(args.thresholds)
+        summary = summarize(pd.read_csv(results_path), thresholds)
+        summary.to_csv(summary_path)
+        logger.info(f"Per-category summary rebuilt from {results_path} -> {summary_path}")
+        print(f"\n=== Mean RAGAS scores per category ({args.tag}) ===")
+        print(summary.to_markdown())
+        if thresholds:
+            report_threshold_gaps(summary, thresholds)
+        return 0
+
+    if not MISTRAL_API_KEY:
+        logger.error("MISTRAL_API_KEY is not set in .env: cannot run the evaluation.")
+        return 1
 
     testset = load_testset(args.testset)
     answers = generate_answers(testset, k=args.k, answers_path=answers_path,
@@ -236,11 +298,14 @@ def main() -> int:
     df.to_csv(results_path, index=False)
     logger.info(f"Per-question results written to {results_path}")
 
-    summary = summarize(df)
+    thresholds = load_thresholds(args.thresholds)
+    summary = summarize(df, thresholds)
     summary.to_csv(summary_path)
     logger.info(f"Per-category summary written to {summary_path}")
     print("\n=== Mean RAGAS scores per category ===")
     print(summary.to_markdown())
+    if thresholds:
+        report_threshold_gaps(summary, thresholds)
     return 0
 
 

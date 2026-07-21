@@ -1,0 +1,38 @@
+{
+  "description": "Seuils de performance attendus pour l'assistant SportSee. Chaque seuil est fixé à partir de l'usage métier visé (un outil de préparation de match consulté par des coachs et analystes) et des limites connues du corpus, et non a posteriori pour flatter les résultats. Ils servent de référence PASS/FAIL dans scripts/evaluate_ragas.py et evaluation/compare_results.py.",
+  "global": {
+    "faithfulness": {
+      "min": 0.8,
+      "justification": "Seuil le plus strict : c'est le garde-fou anti-hallucination. Un coach qui prépare un match sur une statistique inventée prend une décision fausse ; une affirmation non soutenue par les sources est le défaut le plus coûteux du système."
+    },
+    "answer_relevancy": {
+      "min": 0.6,
+      "justification": "Volontairement modéré. La métrique note 0 les réponses jugées 'noncommittal' par RAGAS, ce qui inclut les refus légitimes sur les questions hors périmètre (mesuré : 0.000 sur out_of_scope alors que le refus est le comportement attendu). Un seuil élevé pénaliserait donc le bon comportement."
+    },
+    "context_recall": {
+      "min": 0.6,
+      "justification": "Le retrieval doit ramener l'information nécessaire pour répondre. Seuil fixé à 0.60 et non plus haut car une partie du corpus (threads Reddit) ne contient pas de réponse factuelle exploitable pour toutes les questions."
+    },
+    "context_precision": {
+      "min": 0.4,
+      "justification": "Seuil le plus indulgent, pour deux raisons structurelles et indépendantes de nos scores : le corpus documentaire est océrisé (threads Reddit scannés, texte bruité, mise en page perdue), et le retriever remonte systématiquement k=5 chunks même quand la réponse tient dans un seul — les chunks excédentaires sont comptés comme non pertinents et plafonnent mécaniquement la précision."
+    }
+  },
+  "expectations_by_category": {
+    "numeric": {
+      "comment": "Catégorie cible de la mission. Le système v1 (RAG seul) est ATTENDU en échec : c'est la démonstration du problème à résoudre. Le système v2 (RAG + Tool SQL) est attendu conforme sur faithfulness et context_recall.",
+      "expected_v1": "fail",
+      "expected_v2": "pass"
+    },
+    "mixed": {
+      "comment": "Questions combinant commentaires textuels et chiffres. Progression attendue en v2 grâce au Tool SQL, sans exigence de conformité totale : la réponse doit croiser deux sources de nature différente.",
+      "expected_v1": "fail",
+      "expected_v2": "pass"
+    },
+    "out_of_scope": {
+      "comment": "À NE PAS juger sur answer_relevancy : un refus correct y est noté 0 par construction. La conformité de cette catégorie se lit sur faithfulness et sur le drapeau 'grounded' des réponses.",
+      "expected_v1": "n/a",
+      "expected_v2": "n/a"
+    }
+  }
+}

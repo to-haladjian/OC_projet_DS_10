@@ -1,8 +1,8 @@
-category,faithfulness,answer_relevancy,context_precision,context_recall
-complex,0.796,0.959,0.823,1.0
-mixed,0.856,0.697,0.315,0.625
-noisy,0.805,0.619,0.729,0.75
-numeric,1.0,0.762,0.287,0.667
-out_of_scope,0.775,0.202,0.112,0.5
-simple,0.903,0.559,0.267,0.2
-ALL,0.865,0.651,0.421,0.625
+category,faithfulness,faithfulness_ok,answer_relevancy,answer_relevancy_ok,context_precision,context_precision_ok,context_recall,context_recall_ok
+complex,0.796,FAIL,0.959,PASS,0.823,PASS,1.0,PASS
+mixed,0.856,PASS,0.697,PASS,0.315,FAIL,0.625,PASS
+noisy,0.805,PASS,0.619,PASS,0.729,PASS,0.75,PASS
+numeric,1.0,PASS,0.762,PASS,0.287,FAIL,0.667,PASS
+out_of_scope,0.775,FAIL,0.202,FAIL,0.112,FAIL,0.5,FAIL
+simple,0.903,PASS,0.559,FAIL,0.267,FAIL,0.2,FAIL
+ALL,0.865,PASS,0.651,PASS,0.421,PASS,0.625,PASS
