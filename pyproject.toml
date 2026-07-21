@@ -10,39 +10,43 @@ authors = [
 
 # Exact pins for a reproducible environment (Python 3.13), generated from the
 # tested venv. See poetry.lock for the fully resolved transitive tree.
+#
+# Every entry below is either imported by the project code or required at
+# runtime by a library we call; the ones that are not imported directly carry a
+# comment saying who needs them, so the list stays auditable.
 dependencies = [
     # --- UI ---
-    "streamlit==1.59.2",
-    "streamlit-feedback==0.1.4",
+    "streamlit==1.59.2",                 # scripts/MistralChat.py
     # --- LLM, RAG & observability ---
-    "mistralai==2.7.0",
+    "mistralai==2.7.0",                  # utils/vector_store.py
     # langchain family kept on the 0.3.x line: ragas 0.4.3 breaks at import time
     # against langchain-community/openai >= 1.x (removed modules)
-    "langchain==0.3.30",
-    "langchain-core==0.3.86",
-    "langchain-text-splitters==0.3.11",
-    "langchain-community==0.3.31",
-    "langchain-mistralai==0.2.12",
-    "langchain-openai==0.3.35",
-    "faiss-cpu==1.14.3",
-    "pydantic==2.13.4",
-    "pydantic-ai-slim[mistral]==2.13.0",
-    "logfire==4.37.0",
+    "langchain==0.3.30",                 # required by ragas and by the community SQL tool
+    "langchain-core==0.3.86",            # utils/vector_store.py (Document)
+    "langchain-text-splitters==0.3.11",  # utils/vector_store.py (chunking)
+    "langchain-community==0.3.31",       # utils/sql_tool.py (SQLDatabase)
+    "langchain-mistralai==0.2.12",       # utils/sql_tool.py, scripts/evaluate_ragas.py
+    "langchain-openai==0.3.35",          # not imported by us: ragas/embeddings/base.py imports it
+    "faiss-cpu==1.14.3",                 # utils/vector_store.py
+    "pydantic==2.13.4",                  # utils/models.py and every pipeline boundary
+    "pydantic-ai-slim[mistral]==2.13.0", # utils/rag_chain.py (structured-output agent)
+    "logfire==4.37.0",                   # utils/observability.py
     # --- Evaluation ---
-    "ragas==0.4.3",
-    "datasets==5.0.0",
+    "ragas==0.4.3",                      # scripts/evaluate_ragas.py
+    "datasets==5.0.0",                   # not imported by us: ragas/evaluation.py imports it
     # --- Data ---
-    "pandas==3.0.3",
-    "openpyxl==3.1.5",
-    "SQLAlchemy==2.0.51",
-    "PyPDF2==3.0.1",
-    "python-docx==1.2.0",
-    "matplotlib==3.11.1",
-    "tabulate==0.10.0",
+    "numpy==2.5.1",                      # utils/vector_store.py, utils/data_loader.py
+    "pandas==3.0.3",                     # ingestion + evaluation dataframes
+    "openpyxl==3.1.5",                   # pandas engine for the .xlsx workbook
+    "SQLAlchemy==2.0.51",                # utils/db_models.py
+    "PyPDF2==3.0.1",                     # utils/data_loader.py
+    "python-docx==1.2.0",                # utils/data_loader.py
+    "matplotlib==3.11.1",                # evaluation/compare_results.py
+    "tabulate==0.10.0",                  # not imported by us: backs pandas .to_markdown()
     # --- Misc ---
-    "python-dotenv==1.2.2",
-    "requests==2.34.2",
-    "tqdm==4.69.0",
+    "python-dotenv==1.2.2",              # utils/config.py
+    "requests==2.34.2",                  # utils/data_loader.py
+    "tqdm==4.69.0",                      # utils/data_loader.py (OCR progress bar)
 ]
 
 [tool.poetry]

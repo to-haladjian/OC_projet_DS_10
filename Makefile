@@ -19,6 +19,11 @@ help: ## Affiche cette aide
 # --------------------------------------------------------------------------- #
 # Environnement
 # --------------------------------------------------------------------------- #
+.PHONY: setup
+setup: install prepare ## Installation + préparation complète : système opérationnel en un run
+	@echo ""
+	@echo "Système opérationnel. Lancez l'interface avec : make run"
+
 .PHONY: install
 install: ## Installe les dépendances runtime (Poetry)
 	$(POETRY) install
