@@ -12,6 +12,7 @@ from typing import List, Optional
 import logfire
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
+from pydantic_ai.messages import ToolReturnPart
 from pydantic_ai.models.mistral import MistralModel
 from pydantic_ai.providers.mistral import MistralProvider
 
@@ -55,8 +56,14 @@ class RAGChainResult(BaseModel):
     """Everything produced for one question: answer + evaluation material."""
     question: str
     answer: RAGAnswer
-    contexts: List[str] = Field(default_factory=list, description="Retrieved chunk texts, for RAGAS")
+    contexts: List[str] = Field(
+        default_factory=list,
+        description="All evidence used to answer (retrieved chunks + tool outputs), for RAGAS",
+    )
     retrieved: List[SearchResult] = Field(default_factory=list)
+    tool_outputs: List[str] = Field(
+        default_factory=list, description="Raw results returned by the agent tools (e.g. SQL rows)"
+    )
 
 
 class RAGChain:
@@ -116,6 +123,23 @@ class RAGChain:
             for r in results
         )
 
+    @staticmethod
+    def _tool_outputs(run) -> List[str]:
+        """Collect what the tools returned during an agent run.
+
+        Tool results are evidence the agent actually used, so they belong in the
+        contexts handed to RAGAS. Without them, an answer computed from the SQL
+        database is graded against the vector-store chunks alone and scored as
+        unfaithful even when it is exactly right.
+        """
+        outputs = []
+        for message in run.all_messages():
+            for part in getattr(message, "parts", []):
+                # final_result is the structured-output plumbing, not a tool result
+                if isinstance(part, ToolReturnPart) and part.tool_name != "final_result":
+                    outputs.append(f"[Outil {part.tool_name}]\n{part.content}")
+        return outputs
+
     def answer(self, question: str) -> RAGChainResult:
         """Run the full chain: retrieve, build the prompt, generate a validated answer."""
         logger.info(f"RAG chain invoked for question: '{question}'")
@@ -128,13 +152,17 @@ class RAGChain:
             # The agent run itself is traced by logfire.instrument_pydantic_ai()
             run = self.agent.run_sync(prompt)
             answer: RAGAnswer = run.output
+            tool_outputs = self._tool_outputs(run)
             span.set_attribute("grounded", answer.grounded)
             span.set_attribute("cited_sources", answer.sources)
-        logger.info(f"Answer generated (grounded={answer.grounded}, {len(retrieved)} contexts).")
+            span.set_attribute("n_tool_outputs", len(tool_outputs))
+        logger.info(f"Answer generated (grounded={answer.grounded}, {len(retrieved)} chunks, "
+                    f"{len(tool_outputs)} tool output(s)).")
 
         return RAGChainResult(
             question=question,
             answer=answer,
-            contexts=[r.text for r in retrieved],
+            contexts=[r.text for r in retrieved] + tool_outputs,
             retrieved=retrieved,
+            tool_outputs=tool_outputs,
         )
