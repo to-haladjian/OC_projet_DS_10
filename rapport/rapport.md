@@ -72,13 +72,46 @@ contre le corpus et recalculées depuis l'Excel :
 | `mixed` | 4 | texte + chiffres (ajoutées à l'étape 3) |
 | `out_of_scope` | 4 | refus attendu (données absentes, hors sujet, temps réel) |
 
+**Couverture des trois formes de robustesse.** Le jeu de test et le corpus
+couvrent les trois situations dégradées attendues d'un système RAG :
+
+| Forme de robustesse | Où elle est éprouvée |
+|---|---|
+| **Questions hors domaine** | catégorie `out_of_scope` : sujet étranger au basket (`oos-02`, Coupe du Monde de football), donnée jamais collectée (`oos-03`, salaires), temps réel inaccessible (`oos-04`) |
+| **Bruit dans les documents** | **intrinsèque au corpus** : les 4 PDF sont des captures de threads Reddit **scannées**, sans couche texte, reconstruites par OCR — fautes, mise en page perdue, français et anglais mêlés, fragments d'interface (« Répondre », « Comm. du top 1% »). C'est ce bruit qui plafonne mécaniquement le `context_precision` (§6) |
+| **Bruit dans les questions** | catégorie `noisy` : fautes d'orthographe, langage SMS, absence de ponctuation (« cki le joueur le + efficace… ?? ») |
+| **Absence de contexte pertinent** | `oos-01` : la question emblématique de la mission (« sur les 5 derniers matchs ») porte sur une granularité **absente de toutes les sources** ; la réponse attendue est un refus explicite, pas une approximation |
+
 ### 3.3 Protocole RAGAS
 
-- Métriques : `faithfulness`, `answer_relevancy`, `context_precision`,
-  `context_recall` ;
-- Juge : `mistral-large-latest` (LangChain wrapper), embeddings `mistral-embed` ;
-- Exécution séquentielle (`max_workers=1`), cache de réponses re-prenable —
-  contraintes du tier gratuit Mistral (~1 requête/s).
+**Choix des métriques.** Les quatre métriques retenues couvrent les deux moitiés
+de la chaîne — ce que le système *récupère*, et ce qu'il en *fait* :
+
+| Métrique | Ce qu'elle mesure | Pourquoi elle est indispensable ici |
+|---|---|---|
+| `faithfulness` | la réponse est-elle soutenue par le contexte fourni ? | **La plus critique** : c'est le garde-fou anti-hallucination. Un coach qui prépare un match sur une statistique inventée prend une décision fausse. C'est aussi la métrique qui a révélé l'artefact de mesure du §5.1 |
+| `answer_relevancy` | la réponse traite-t-elle réellement la question ? | Une réponse peut être parfaitement fidèle au contexte et pourtant hors sujet (par exemple récitée à partir du mauvais chunk). Mesure l'utilité métier de la réponse |
+| `context_precision` | les passages récupérés sont-ils pertinents ? | Diagnostique le **retriever** : un contexte pollué augmente le coût en tokens et le risque de réponse à côté |
+| `context_recall` | le contexte contient-il l'information nécessaire ? | **La métrique décisive pour la mission** : c'est elle qui prouve que le RAG seul ne peut pas répondre aux questions chiffrées (0.000 en v1) et que le Tool SQL corrige le problème (0.667 en v2) |
+
+Les deux premières évaluent la **génération**, les deux dernières le
+**retrieval** : un score global médiocre est ainsi immédiatement attribuable à
+l'une ou l'autre moitié du système, ce qui oriente la correction.
+
+**Choix du juge.** `mistral-large-latest` (via wrapper LangChain) et embeddings
+`mistral-embed` : rester chez le même fournisseur permet de tenir la contrainte
+du tier gratuit avec une seule clé API, au prix d'un biais de complaisance
+intra-famille assumé et documenté (§6.3). Le modèle jugé étant
+`mistral-small-latest`, le juge est au moins d'une classe supérieure au modèle
+évalué.
+
+**Exécution.** Séquentielle (`max_workers=1`), cache de réponses re-prenable —
+contraintes du tier gratuit Mistral (~1 requête/s).
+
+**Seuils de performance.** Les scores ne sont pas lus dans l'absolu : chaque
+métrique est confrontée à un minimum attendu, défini et justifié dans
+`evaluation/thresholds.json` (§3.5), et les scripts marquent chaque résultat
+PASS ou FAIL.
 
 ### 3.4 Observabilité (Logfire)
 
@@ -105,6 +138,16 @@ Exécution réelle du 21/07/2026 (`scripts/evaluate_ragas.py --tag v1 --no-sql-t
 | `numeric` | 0.664 | 0.158 | **0.242** | **0.000** |
 | `out_of_scope` | 1.000 | 0.000 | 0.375 | 0.500 |
 | **Global** | **0.830** | **0.394** | **0.464** | **0.458** |
+| *Seuil attendu* | *0.80* ✅ | *0.60* ❌ | *0.40* ✅ | *0.60* ❌ |
+
+**Confrontation aux seuils attendus** (définis et justifiés dans
+`evaluation/thresholds.json`, cf. §3.3) : le prototype v1 tient la fidélité
+(0.830 ≥ 0.80) et la précision du contexte (0.464 ≥ 0.40), mais **échoue sur
+deux des quatre seuils** — `answer_relevancy` (0.394 < 0.60) et
+`context_recall` (0.458 < 0.60). Autrement dit, le système ne ment pas, mais il
+ne trouve pas l'information et ne répond pas vraiment à la question posée. La
+catégorie `numeric` est **en échec sur les quatre métriques**, conformément à
+l'attente inscrite dans le fichier de seuils.
 
 **Le diagnostic de l'audit est confirmé chiffres à l'appui.** Sur la catégorie
 `numeric`, le `context_recall` vaut **exactement 0.000** : sur les 6 questions
@@ -200,12 +243,16 @@ la métrique de fidélité mesure la mauvaise chose.
 
 ![Scores RAGAS moyens v1 vs v2](../evaluation/figures/global_comparison.png)
 
-| Métrique | v1 (RAG seul) | v2 (RAG + SQL) | Δ |
-|---|---|---|---|
-| faithfulness | 0.830 | **0.865** | +0.035 |
-| answer_relevancy | 0.394 | **0.651** | **+0.257** |
-| context_precision | 0.464 | 0.421 | −0.043 |
-| context_recall | 0.458 | **0.625** | **+0.167** |
+| Métrique | Seuil attendu | v1 (RAG seul) | v2 (RAG + SQL) | Δ |
+|---|---|---|---|---|
+| faithfulness | 0.80 | 0.830 ✅ | **0.865** ✅ | +0.035 |
+| answer_relevancy | 0.60 | 0.394 ❌ | **0.651** ✅ | **+0.257** |
+| context_precision | 0.40 | 0.464 ✅ | 0.421 ✅ | −0.043 |
+| context_recall | 0.60 | 0.458 ❌ | **0.625** ✅ | **+0.167** |
+
+**Le système v2 satisfait les quatre seuils attendus, là où v1 en manquait
+deux.** C'est le résultat le plus synthétique de la mission : l'enrichissement
+SQL fait basculer l'assistant du côté conforme.
 
 ![Scores par catégorie v1 vs v2](../evaluation/figures/category_comparison.png)
 
@@ -224,7 +271,10 @@ Détail par catégorie (Δ = v2 − v1) :
 `faithfulness` passe de 0.664 à **1.000** (parfait : chaque affirmation
 chiffrée est soutenue par les lignes SQL retournées) et le `context_recall` de
 **0.000 à 0.667** — l'information nécessaire est enfin disponible. Le
-`answer_relevancy` y gagne +0.604. Les questions `mixed`, qui exigent de
+`answer_relevancy` y gagne +0.604. En termes de seuils, la catégorie `numeric`
+passe de **4 métriques en échec** à **3 métriques sur 4 conformes** (seule la
+précision du contexte reste sous le seuil), exactement le basculement inscrit
+comme attendu dans `evaluation/thresholds.json`. Les questions `mixed`, qui exigent de
 combiner commentaires et chiffres, progressent également fortement
 (+0.469 en pertinence, +0.250 en rappel).
 
@@ -277,8 +327,12 @@ régression.
    métrique manquante est plus visible qu'une métrique fausse, mais les deux
    imposent de contrôler ses résultats avant de les interpréter.
 5. **Corpus bruité** : OCR de threads Reddit (fautes, mise en page perdue,
-   langues mêlées) — plafond naturel de `context_precision`, visible sur les
-   scores ≈ 0.27 des catégories `simple`.
+   langues mêlées, fragments d'interface) — plafond naturel de
+   `context_precision`, visible sur les scores ≈ 0.27 de la catégorie `simple`.
+   C'est la raison pour laquelle le seuil attendu de cette métrique est fixé au
+   niveau le plus indulgent (0.40, cf. `evaluation/thresholds.json`) : le bruit
+   documentaire est une caractéristique des sources livrées, pas un défaut
+   corrigeable par le système.
 6. **Contraintes du tier gratuit** : ~1 req/s et nombreux HTTP 429 ⇒ en
    pratique **2 h 05 pour la v1** et **1 h 26 pour la v2** (112 itérations de
    scoring chacune, ~50-67 s/itération), en séquentiel obligatoire
