@@ -9,6 +9,17 @@
 
 Delta v2 - v1 : Faithfulness +0.035, Answer relevancy +0.257, Context precision -0.043, Context recall +0.167
 
+## Comparaison aux seuils de performance attendus
+
+Seuils definis et justifies dans `evaluation/thresholds.json`.
+
+|                   |   seuil attendu |   v1 (RAG seul) | v1 seuil atteint   |   v2 (RAG + SQL) | v2 seuil atteint   |
+|:------------------|----------------:|----------------:|:-------------------|-----------------:|:-------------------|
+| Faithfulness      |             0.8 |           0.83  | PASS               |            0.865 | PASS               |
+| Answer relevancy  |             0.6 |           0.394 | FAIL               |            0.651 | PASS               |
+| Context precision |             0.4 |           0.464 | PASS               |            0.421 | PASS               |
+| Context recall    |             0.6 |           0.458 | FAIL               |            0.625 | PASS               |
+
 ## Scores moyens par catégorie
 
 |                                    |   faithfulness |   answer_relevancy |   context_precision |   context_recall |

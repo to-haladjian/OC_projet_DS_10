@@ -22,6 +22,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import pandas as pd
 
+# Allow running as `python evaluation/compare_results.py`: the project root must
+# be importable for the `utils` package (Pydantic threshold schema).
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from utils.models import ThresholdSet
+
 EVAL_DIR = Path(__file__).parent
 METRICS = ["faithfulness", "answer_relevancy", "context_precision", "context_recall"]
 METRIC_LABELS = {
@@ -38,6 +44,21 @@ INK = "#0b0b0b"
 INK_MUTED = "#898781"
 GRID = "#e1e0d9"
 BASELINE = "#c3c2b7"
+THRESHOLD_LABEL = "Seuil attendu"
+
+
+def load_thresholds() -> ThresholdSet | None:
+    """Load the performance expectations, if present."""
+    path = EVAL_DIR / "thresholds.json"
+    if not path.exists():
+        return None
+    return ThresholdSet.model_validate_json(path.read_text(encoding="utf-8"))
+
+
+def _verdict_label(thresholds: ThresholdSet, metric: str, score: float) -> str:
+    """PASS / FAIL / '-' when the metric carries no expectation."""
+    verdict = thresholds.verdict(metric, score)
+    return {True: "PASS", False: "FAIL"}.get(verdict, "-")
 
 
 def load_results(path: Path) -> pd.DataFrame:
@@ -61,7 +82,7 @@ def style_axis(ax):
     ax.set_ylim(0, 1.0)
 
 
-def plot_global(means: pd.DataFrame, out: Path) -> None:
+def plot_global(means: pd.DataFrame, out: Path, thresholds: ThresholdSet | None = None) -> None:
     """Grouped bars: one group per metric, one bar per version."""
     fig, ax = plt.subplots(figsize=(8, 4.5), dpi=150)
     fig.patch.set_facecolor(SURFACE)
@@ -81,6 +102,17 @@ def plot_global(means: pd.DataFrame, out: Path) -> None:
                         textcoords="offset points", xytext=(0, 3),
                         ha="center", fontsize=8, color=INK)
 
+    # Each metric has its own expected minimum: draw a short segment over each
+    # group rather than one axhline across the whole chart.
+    if thresholds:
+        for xi, metric in zip(x, METRICS):
+            expected = thresholds.global_.get(metric)
+            if expected is None:
+                continue
+            ax.hlines(expected.min, xi - 0.42, xi + 0.42, colors=INK_MUTED,
+                      linestyles="--", linewidth=1.2, zorder=3,
+                      label=THRESHOLD_LABEL if xi == 0 else None)
+
     ax.set_xticks(list(x))
     ax.set_xticklabels([METRIC_LABELS[m] for m in METRICS], color=INK, fontsize=10)
     ax.set_ylabel("Score RAGAS moyen", color=INK_MUTED, fontsize=9)
@@ -92,7 +124,8 @@ def plot_global(means: pd.DataFrame, out: Path) -> None:
     plt.close(fig)
 
 
-def plot_by_category(by_cat: dict[str, pd.DataFrame], out: Path) -> None:
+def plot_by_category(by_cat: dict[str, pd.DataFrame], out: Path,
+                     thresholds: ThresholdSet | None = None) -> None:
     """Small multiples: one panel per metric, categories on the x axis."""
     categories = sorted({c for df in by_cat.values() for c in df.index})
     fig, axes = plt.subplots(2, 2, figsize=(11, 7), dpi=150, sharey=True)
@@ -109,6 +142,15 @@ def plot_by_category(by_cat: dict[str, pd.DataFrame], out: Path) -> None:
             offset = (i - 0.5) * (width + 0.04)
             ax.bar([xi + offset for xi in x], values, width=width, color=color,
                    label=label, zorder=2)
+        # One metric per panel, and each metric has its own expected minimum:
+        # the shared legend stays generic and the value is annotated per panel,
+        # otherwise the legend would suggest a single threshold for all four.
+        if thresholds and (expected := thresholds.global_.get(metric)):
+            ax.axhline(expected.min, color=INK_MUTED, linestyle="--", linewidth=1.2,
+                       zorder=3, label=THRESHOLD_LABEL)
+            ax.annotate(f"{expected.min:g}", (len(categories) - 0.45, expected.min),
+                        textcoords="offset points", xytext=(2, 3),
+                        fontsize=8, color=INK_MUTED)
         ax.set_xticks(list(x))
         ax.set_xticklabels(categories, color=INK, fontsize=8, rotation=20, ha="right")
         ax.set_title(METRIC_LABELS[metric], color=INK, fontsize=11)
@@ -150,6 +192,25 @@ def main() -> int:
     stacked.to_csv(EVAL_DIR / "comparison_by_category.csv")
 
     delta = (means.loc["v2 (RAG + SQL)"] - means.loc["v1 (RAG seul)"]).round(3)
+
+    # Global table augmented with the expected minimum and the verdict per version
+    thresholds = load_thresholds()
+    if thresholds:
+        verdict_table = pd.DataFrame(
+            {
+                "seuil attendu": {m: thresholds.global_[m].min for m in METRICS
+                                  if m in thresholds.global_},
+                "v1 (RAG seul)": {m: means.loc["v1 (RAG seul)", m] for m in METRICS},
+                "v1 seuil atteint": {m: _verdict_label(thresholds, m, means.loc["v1 (RAG seul)", m])
+                                     for m in METRICS},
+                "v2 (RAG + SQL)": {m: means.loc["v2 (RAG + SQL)", m] for m in METRICS},
+                "v2 seuil atteint": {m: _verdict_label(thresholds, m, means.loc["v2 (RAG + SQL)", m])
+                                     for m in METRICS},
+            }
+        )
+        verdict_table.index = [METRIC_LABELS[m] for m in verdict_table.index]
+        verdict_table.to_csv(EVAL_DIR / "comparison_thresholds.csv")
+
     md = [
         "# Comparatif RAGAS v1 (RAG seul) vs v2 (RAG + Tool SQL)",
         "",
@@ -159,6 +220,17 @@ def main() -> int:
         "",
         "Delta v2 - v1 : " + ", ".join(f"{METRIC_LABELS[m]} {delta[m]:+.3f}" for m in METRICS),
         "",
+    ]
+    if thresholds:
+        md += [
+            "## Comparaison aux seuils de performance attendus",
+            "",
+            "Seuils definis et justifies dans `evaluation/thresholds.json`.",
+            "",
+            verdict_table.to_markdown(),
+            "",
+        ]
+    md += [
         "## Scores moyens par catégorie",
         "",
         stacked.to_markdown(),
@@ -168,8 +240,8 @@ def main() -> int:
 
     figures = EVAL_DIR / "figures"
     figures.mkdir(exist_ok=True)
-    plot_global(means, figures / "global_comparison.png")
-    plot_by_category(by_cat, figures / "category_comparison.png")
+    plot_global(means, figures / "global_comparison.png", thresholds)
+    plot_by_category(by_cat, figures / "category_comparison.png", thresholds)
 
     print(means.to_markdown())
     print(f"\nOutputs written to {EVAL_DIR}/comparison*.{{csv,md}} and {figures}/")

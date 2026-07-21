@@ -5,7 +5,7 @@ Data flow: SourceDocument (extraction) -> Chunk (splitting/indexing)
 -> SearchResult (retrieval) -> RAGAnswer (LLM structured output).
 TestCase/TestSet validate the RAGAS evaluation dataset.
 """
-from typing import List, Literal, Optional
+from typing import Dict, List, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -127,6 +127,39 @@ class PlayerRow(BaseModel):
         if self.oreb + self.dreb != self.reb:
             warnings.append(f"OREB ({self.oreb}) + DREB ({self.dreb}) != REB ({self.reb})")
         return warnings
+
+
+class MetricThreshold(BaseModel):
+    """Expected minimum for one RAGAS metric, with the reason it was set there."""
+    min: float = Field(ge=0.0, le=1.0)
+    justification: str = Field(min_length=20, description="Why this value, in business terms")
+
+
+class CategoryExpectation(BaseModel):
+    """Qualitative expectation for one test category (documentary)."""
+    comment: str = Field(min_length=10)
+    expected_v1: Literal["pass", "fail", "n/a"]
+    expected_v2: Literal["pass", "fail", "n/a"]
+
+
+class ThresholdSet(BaseModel):
+    """evaluation/thresholds.json — performance expectations for the assistant."""
+    description: str = ""
+    global_: Dict[str, MetricThreshold] = Field(alias="global")
+    expectations_by_category: Dict[str, CategoryExpectation] = Field(default_factory=dict)
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    def verdict(self, metric: str, score: float) -> Optional[bool]:
+        """True/False if the metric has a threshold, None when untracked or NaN.
+
+        The result is cast to a builtin bool: pandas hands over numpy floats,
+        and a numpy.bool_ would silently fail an `is False` identity test.
+        """
+        threshold = self.global_.get(metric)
+        if threshold is None or score is None or score != score:  # score != score catches NaN
+            return None
+        return bool(score >= threshold.min)
 
 
 class TestCase(BaseModel):
