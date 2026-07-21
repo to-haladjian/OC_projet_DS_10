@@ -92,9 +92,45 @@ l'UI web Logfire.
 
 ### 3.5 Résultats v1
 
-> ⚠️ **À compléter après exécution** (`python scripts/evaluate_ragas.py --tag v1
-> --no-sql-tool`) : insérer `evaluation/summary_v1.csv` et commenter les scores
-> par catégorie (attendu : bons scores `simple`, faibles scores `numeric`).
+Exécution réelle du 21/07/2026 (`scripts/evaluate_ragas.py --tag v1 --no-sql-tool`),
+28 questions, juge `mistral-large-latest` — durée ≈ 2 h 05 en séquentiel
+(tier gratuit). Source : `evaluation/summary_v1.csv`.
+
+| Catégorie | faithfulness | answer_relevancy | context_precision | context_recall |
+|---|---|---|---|---|
+| `complex` | 0.741 | 0.949 | 0.957 | 1.000 |
+| `simple` | 0.851 | 0.551 | 0.267 | 0.267 |
+| `noisy` | 0.917 | 0.416 | 0.729 | 0.750 |
+| `mixed` | 0.909 | 0.228 | 0.250 | 0.375 |
+| `numeric` | 0.664 | 0.158 | **0.242** | **0.000** |
+| `out_of_scope` | 1.000 | 0.000 | 0.375 | 0.500 |
+| **Global** | **0.830** | **0.394** | **0.464** | **0.458** |
+
+**Le diagnostic de l'audit est confirmé chiffres à l'appui.** Sur la catégorie
+`numeric`, le `context_recall` vaut **exactement 0.000** : sur les 6 questions
+chiffrées, la recherche vectorielle n'a **jamais** ramené la ligne nécessaire
+pour répondre. C'est la démonstration quantitative de la cause racine
+identifiée en §2.3 — un tableau de 569 lignes découpé en chunks de texte ne
+permet ni classement, ni agrégation. Le `answer_relevancy` s'effondre en
+conséquence (0.158) : faute de contexte exploitable, les réponses ne traitent
+pas réellement la question posée.
+
+À l'inverse, les catégories textuelles se comportent bien : `complex` atteint
+un `context_recall` de 1.000 et un `context_precision` de 0.957 — le RAG
+documentaire fait correctement son travail sur le corpus pour lequel il a été
+conçu. La robustesse au bruit est bonne (`noisy` : faithfulness 0.917), ce qui
+valide le prétraitement malgré un corpus OCRisé.
+
+**Deux lectures demandent de la prudence** (voir §6) :
+
+- `out_of_scope` obtient un `answer_relevancy` de **0.000**. Ce n'est **pas**
+  un échec : RAGAS classe les refus comme *noncommittal* et leur attribue 0
+  par construction. Or refuser est ici le comportement **attendu** — ce que
+  confirme le `faithfulness` de 1.000 sur la même catégorie. Cette métrique
+  doit donc être lue conjointement avec le drapeau `grounded`.
+- Le `context_precision` de `simple` (0.267) est bas alors que les réponses
+  sont correctes : les questions simples trouvent leur réponse dans 1 ou 2
+  chunks, les 3 autres remontés étant hors sujet et pénalisant la précision.
 
 ## 4. Étape 2 — Intégration des données Excel et Tool SQL
 
@@ -134,10 +170,83 @@ v2 = tool actif. `evaluation/compare_results.py` produit les tableaux
 (`comparison*.csv`, `comparison.md`) et les graphiques
 (`figures/global_comparison.png`, `figures/category_comparison.png`).
 
-> ⚠️ **À compléter après exécution** : insérer les deux figures, le tableau
-> comparatif et commenter (attendu : forte hausse sur `numeric` et `mixed`,
-> stabilité sur `simple`/`complex`, vigilance sur les régressions éventuelles
-> de `context_precision` quand le tool remplace le contexte documentaire).
+### 5.1 Un artefact de mesure corrigé avant toute conclusion
+
+La **première** exécution v2 semblait montrer que le Tool SQL détruisait la
+fidélité : `faithfulness` global 0.830 → 0.602, et **0.033** sur `numeric`.
+Conclure à une régression aurait été un contresens complet.
+
+Vérification faite, les réponses étaient **factuellement exactes** (Shai
+Gilgeous-Alexander 2485 points, Drew Eubanks 50,0 % — conformes aux ground
+truths). Le défaut venait du harness : `RAGChainResult.contexts` ne
+contenait que les chunks du vector store, si bien qu'une réponse calculée par
+la base SQL était jugée contre des preuves qu'elle n'avait jamais utilisées.
+La corrélation était sans ambiguïté :
+
+| Réponses | faithfulness | Tool SQL appelé |
+|---|---|---|
+| les 8 questions `numeric`/`mixed` routées vers le tool | 0.00 – 0.20 | ✅ |
+| `mixed-04`, seule réponse issue des documents | 0.77 | ❌ |
+
+Les sorties d'outil étant des preuves **réellement utilisées** par l'agent,
+elles ont été intégrées aux contextes soumis au juge
+(`fix/tool-outputs-in-contexts`), et l'évaluation v2 a été relancée. Les
+résultats non corrigés sont conservés dans `evaluation/archive/` comme pièce
+justificative. Cet épisode illustre un point de méthode : **évaluer un agent
+à outils impose d'inclure les retours d'outils dans les contextes**, sans quoi
+la métrique de fidélité mesure la mauvaise chose.
+
+### 5.2 Résultats comparés (v2 corrigée)
+
+![Scores RAGAS moyens v1 vs v2](../evaluation/figures/global_comparison.png)
+
+| Métrique | v1 (RAG seul) | v2 (RAG + SQL) | Δ |
+|---|---|---|---|
+| faithfulness | 0.830 | **0.865** | +0.035 |
+| answer_relevancy | 0.394 | **0.651** | **+0.257** |
+| context_precision | 0.464 | 0.421 | −0.043 |
+| context_recall | 0.458 | **0.625** | **+0.167** |
+
+![Scores par catégorie v1 vs v2](../evaluation/figures/category_comparison.png)
+
+Détail par catégorie (Δ = v2 − v1) :
+
+| Catégorie | faithfulness | answer_relevancy | context_precision | context_recall |
+|---|---|---|---|---|
+| `numeric` | **+0.336** | **+0.604** | +0.045 | **+0.667** |
+| `mixed` | −0.053 | **+0.469** | +0.065 | **+0.250** |
+| `noisy` | −0.112 | +0.203 | 0.000 | 0.000 |
+| `complex` | +0.055 | +0.010 | −0.134 | 0.000 |
+| `simple` | +0.052 | +0.008 | 0.000 | −0.067 |
+| `out_of_scope` | −0.225 | +0.202 | −0.263 | 0.000 |
+
+**L'objectif de la mission est atteint sur sa cible.** Sur `numeric`, le
+`faithfulness` passe de 0.664 à **1.000** (parfait : chaque affirmation
+chiffrée est soutenue par les lignes SQL retournées) et le `context_recall` de
+**0.000 à 0.667** — l'information nécessaire est enfin disponible. Le
+`answer_relevancy` y gagne +0.604. Les questions `mixed`, qui exigent de
+combiner commentaires et chiffres, progressent également fortement
+(+0.469 en pertinence, +0.250 en rappel).
+
+Les catégories purement textuelles restent **stables** (`simple`, `complex` :
+variations ≤ 0.06 en fidélité et pertinence) : l'ajout du tool n'a pas dégradé
+le comportement documentaire existant, ce qui était le principal risque de
+régression.
+
+**Trois points de vigilance**, à ne pas masquer :
+
+1. `out_of_scope` : `context_precision` −0.263 et `faithfulness` −0.225. En
+   cause, le comportement observé sur `oos-01` (« 5 derniers matchs ») : l'agent
+   appelle le tool, celui-ci renvoie des lignes de saison qui ne répondent pas à
+   la granularité demandée, et ce contexte non pertinent pénalise la précision.
+   Le comportement reste correct sur le fond (l'agent signale l'absence de
+   données), mais il interroge inutilement la base.
+2. `noisy` : `faithfulness` −0.112. Sur des questions mal orthographiées, le
+   routage vers SQL est plus hasardeux et le modèle s'appuie davantage sur des
+   preuves partielles.
+3. `context_precision` global en léger recul (−0.043) : mécanique, puisqu'un
+   contexte supplémentaire (la sortie du tool) est ajouté même lorsqu'il
+   s'avère inutile. Le rappel, lui, progresse nettement.
 
 ## 6. Analyse critique — biais et limites
 
@@ -150,23 +259,59 @@ v2 = tool actif. `evaluation/compare_results.py` produit les tableaux
    ambiguïtés totaux/moyennes (la base stocke des totaux ; « meilleur
    marqueur » ≠ « meilleure moyenne ») et aux filtres implicites (un
    pourcentage n'a de sens qu'avec un minimum de matchs — few-shot dédié).
-3. **Biais du juge LLM** : mêmes famille de modèles pour générer (small) et
-   juger (large) → risque de complaisance intra-famille ; `answer_relevancy`
-   pénalise mal les refus légitimes (`out_of_scope`), à lire avec le flag
-   `grounded`.
-4. **Corpus bruité** : OCR de threads Reddit (fautes, mise en page perdue,
-   langues mêlées) — plafond naturel de `context_precision`.
-5. **Contraintes du tier gratuit** : ~1 req/s ⇒ évaluation lente (~10-15 min
-   par run) et séquentielle ; le cache de réponses rend les runs reprenables.
-6. **Échantillon réduit** : 28 questions ; les moyennes par catégorie (4-6
-   questions) sont indicatives, pas statistiquement robustes.
+3. **Biais du juge LLM — confirmé par les mesures** : même famille de modèles
+   pour générer (small) et juger (large) → risque de complaisance
+   intra-famille. Surtout, `answer_relevancy` attribue **0.000** aux refus
+   légitimes de la catégorie `out_of_scope` (RAGAS les classe *noncommittal*),
+   alors que refuser est le comportement attendu — le `faithfulness` de 1.000
+   sur cette même catégorie en v1 le confirme. Une métrique ne peut donc pas
+   être lue seule : elle doit l'être avec le drapeau `grounded` et les autres
+   métriques.
+4. **Le harness fait partie du système évalué** : la première v2 a mesuré une
+   fausse régression parce que les sorties du Tool SQL n'étaient pas dans les
+   contextes soumis au juge (§5.1). Évaluer un agent à outils exige d'inclure
+   les retours d'outils dans les preuves ; sinon `faithfulness` et
+   `context_recall` mesurent autre chose que ce qu'on croit. Un bug amont
+   (`langchain-mistralai` 0.2.12, sommation des compteurs de tokens) avait par
+   ailleurs rendu `answer_relevancy` entièrement NaN au premier run — une
+   métrique manquante est plus visible qu'une métrique fausse, mais les deux
+   imposent de contrôler ses résultats avant de les interpréter.
+5. **Corpus bruité** : OCR de threads Reddit (fautes, mise en page perdue,
+   langues mêlées) — plafond naturel de `context_precision`, visible sur les
+   scores ≈ 0.27 des catégories `simple`.
+6. **Contraintes du tier gratuit** : ~1 req/s et nombreux HTTP 429 ⇒ en
+   pratique **2 h 05 pour la v1** et **1 h 26 pour la v2** (112 itérations de
+   scoring chacune, ~50-67 s/itération), en séquentiel obligatoire
+   (`max_workers=1`). Le cache de réponses et l'option `--metrics` rendent les
+   runs reprenables et permettent de recalculer une seule métrique sans
+   repayer les trois autres.
+7. **Échantillon réduit** : 28 questions ; les moyennes par catégorie (4-6
+   questions) sont indicatives, pas statistiquement robustes. Un écart de
+   ±0.05 entre v1 et v2 sur une catégorie ne doit pas être sur-interprété —
+   seuls les écarts massifs (`numeric` : +0.667 en rappel) sont concluants.
 
 ## 7. Conclusion et perspectives
 
 Le prototype a été audité, migré, sécurisé (Pydantic/Pydantic AI), rendu
-observable (Logfire) et enrichi d'un accès SQL exact aux statistiques. Le
-dispositif d'évaluation (jeu de test versionné, métriques RAGAS, comparatif
-outillé) rend toute évolution future **mesurable**. Pistes : données match par
-match (débloquerait les questions « 5 derniers matchs »), re-ranking du
-retrieval, few-shot dynamiques par similarité, juge d'une autre famille de
-modèles pour le contrôle croisé, CI d'évaluation sur le jeu de test.
+observable (Logfire) et enrichi d'un accès SQL exact aux statistiques.
+
+L'évaluation chiffrée valide la démarche là où elle était attendue : sur les
+questions chiffrées, le `context_recall` passe de **0.000 à 0.667** et le
+`faithfulness` de 0.664 à **1.000**, sans dégrader les catégories textuelles
+(variations ≤ 0.06). Globalement, la pertinence des réponses progresse de
+**+0.257** et le rappel de **+0.167**. Le point qui reste hors de portée n'est
+pas un défaut du système mais des données : sans statistiques match par match,
+la question emblématique de la mission (« sur les 5 derniers matchs ») demeure
+sans réponse — l'assistant est conçu pour le déclarer plutôt que d'inventer.
+
+Le dispositif d'évaluation (jeu de test versionné, métriques RAGAS, comparatif
+outillé, artefacts archivés) rend toute évolution future **mesurable**, et la
+mésaventure du §5.1 rappelle qu'il doit lui-même être audité.
+
+Pistes : ingérer des données match par match (débloquerait les questions de
+granularité temporelle) ; empêcher l'appel SQL quand la granularité demandée
+n'existe pas, pour récupérer la précision perdue sur `out_of_scope` ;
+re-ranking du retrieval pour remonter la `context_precision` des questions
+`simple` ; few-shot dynamiques sélectionnés par similarité ; juge d'une autre
+famille de modèles en contrôle croisé du biais intra-famille ; CI d'évaluation
+rejouant le jeu de test à chaque évolution.

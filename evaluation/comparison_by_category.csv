@@ -1,0 +1,13 @@
+version,category,faithfulness,answer_relevancy,context_precision,context_recall
+v1 (RAG seul),complex,0.741,0.949,0.957,1.0
+v1 (RAG seul),mixed,0.909,0.228,0.25,0.375
+v1 (RAG seul),noisy,0.917,0.416,0.729,0.75
+v1 (RAG seul),numeric,0.664,0.158,0.242,0.0
+v1 (RAG seul),out_of_scope,1.0,0.0,0.375,0.5
+v1 (RAG seul),simple,0.851,0.551,0.267,0.267
+v2 (RAG + SQL),complex,0.796,0.959,0.823,1.0
+v2 (RAG + SQL),mixed,0.856,0.697,0.315,0.625
+v2 (RAG + SQL),noisy,0.805,0.619,0.729,0.75
+v2 (RAG + SQL),numeric,1.0,0.762,0.287,0.667
+v2 (RAG + SQL),out_of_scope,0.775,0.202,0.112,0.5
+v2 (RAG + SQL),simple,0.903,0.559,0.267,0.2
