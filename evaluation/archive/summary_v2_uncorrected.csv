@@ -1,0 +1,8 @@
+category,faithfulness,answer_relevancy,context_precision,context_recall
+complex,0.875,0.956,0.857,1.0
+mixed,0.399,0.916,0.237,0.375
+noisy,0.698,0.629,0.649,0.75
+numeric,0.033,0.928,0.242,0.0
+out_of_scope,0.938,0.0,0.456,0.5
+simple,0.829,0.55,0.267,0.267
+ALL,0.602,0.688,0.444,0.458
