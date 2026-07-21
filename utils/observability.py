@@ -33,7 +33,10 @@ def setup_observability(service_name: str = "sportsee-rag") -> None:
     )
     # Trace every Pydantic AI agent run (LLM requests, retries, output schema)
     logfire.instrument_pydantic_ai()
-    # Trace Pydantic validations happening at the pipeline boundaries
-    logfire.instrument_pydantic()
+    # Trace Pydantic validations at the pipeline boundaries. record="failure"
+    # only: indexing validates hundreds of chunks, and tracing every success
+    # would bury the pipeline spans under one span per chunk. Rejections are
+    # what we actually need to see.
+    logfire.instrument_pydantic(record="failure")
     _configured = True
     logfire.info("Logfire observability configured", service_name=service_name)
