@@ -6,6 +6,7 @@ import io
 from pathlib import Path
 from typing import List, Dict, Optional, Union
 import logging
+import logfire
 import numpy as np
 from pydantic import ValidationError
 from tqdm import tqdm
@@ -206,15 +207,22 @@ def download_and_extract_zip(url: str, output_dir: str) -> bool:
         logging.error(f"Unexpected error during download/extraction: {e}")
         return False
 
+@logfire.instrument("index.load_documents", extract_args=True)
 def load_and_parse_files(input_dir: str) -> List[Dict[str, any]]:
     """
     Recursively load and parse the files of a directory.
     Returns a list of dicts, one per document.
+
+    Traced as the `index.load_documents` span: number of files read, skipped,
+    rejected by validation, and total characters extracted.
     """
     documents = []
+    skipped_files = 0
+    empty_files = 0
     input_path = Path(input_dir)
     if not input_path.is_dir():
         logging.error(f"Input directory '{input_dir}' does not exist.")
+        logfire.error("Input directory does not exist", input_dir=input_dir)
         return []
 
     logging.info(f"Walking source directory: {input_dir}")
@@ -239,10 +247,13 @@ def load_and_parse_files(input_dir: str) -> List[Dict[str, any]]:
                 extracted_content = extract_text_from_excel(str(file_path))
             else:
                 logging.warning(f"Unsupported file type ignored: {relative_path}")
+                skipped_files += 1
                 continue
 
             if not extracted_content:
                 logging.warning(f"No content could be extracted from {relative_path}")
+                logfire.warn("No content extracted", source=str(relative_path))
+                empty_files += 1
                 continue
 
             # A dict means several Excel sheets: create one document per sheet
@@ -272,13 +283,27 @@ def load_and_parse_files(input_dir: str) -> List[Dict[str, any]]:
     # Pydantic gate: only structurally valid, non-empty documents may enter
     # the indexing pipeline. Invalid ones are dropped and reported.
     valid_documents = []
+    rejected = 0
     for doc in documents:
         try:
             validated = SourceDocument.model_validate(doc)
             valid_documents.append(validated.model_dump())
         except ValidationError as e:
             source = doc.get("metadata", {}).get("source", "unknown")
+            rejected += 1
             logging.warning(f"Document '{source}' rejected by validation: {e.error_count()} error(s) - {e.errors()[0]['msg']}")
+            logfire.warn("Document rejected by validation", source=source,
+                         n_errors=e.error_count(), first_error=e.errors()[0]["msg"])
 
+    total_chars = sum(len(d["page_content"]) for d in valid_documents)
+    logfire.info(
+        "Documents loaded and validated",
+        n_valid=len(valid_documents),
+        n_parsed=len(documents),
+        n_rejected=rejected,
+        n_skipped_unsupported=skipped_files,
+        n_empty=empty_files,
+        total_chars=total_chars,
+    )
     logging.info(f"{len(valid_documents)}/{len(documents)} documents loaded, parsed and validated.")
     return valid_documents

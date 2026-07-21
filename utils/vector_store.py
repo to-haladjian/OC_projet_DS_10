@@ -3,6 +3,7 @@ import os
 import pickle
 import time
 import faiss
+import logfire
 import numpy as np
 import logging
 from typing import Dict, List, Optional
@@ -52,8 +53,12 @@ class VectorStoreManager:
         else:
             logging.warning("FAISS index or chunk files not found. The index is empty.")
 
+    @logfire.instrument("index.split")
     def _split_documents_to_chunks(self, documents: List[Dict[str, any]]) -> List[Dict[str, any]]:
-        """Split documents into chunks, keeping per-chunk metadata."""
+        """Split documents into chunks, keeping per-chunk metadata.
+
+        Traced as the `index.split` span (chunk count and average size).
+        """
         logging.info(f"Splitting {len(documents)} documents into chunks (size={CHUNK_SIZE}, overlap={CHUNK_OVERLAP})...")
         text_splitter = RecursiveCharacterTextSplitter(
             chunk_size=CHUNK_SIZE,
@@ -84,6 +89,10 @@ class VectorStoreManager:
                 except ValidationError as e:
                     logging.warning(f"Chunk {candidate['id']} rejected by validation: {e.errors()[0]['msg']}")
 
+        avg_size = round(sum(len(c["text"]) for c in all_chunks) / len(all_chunks)) if all_chunks else 0
+        logfire.info("Documents split into chunks", n_documents=len(documents),
+                     n_chunks=len(all_chunks), avg_chunk_chars=avg_size,
+                     chunk_size=CHUNK_SIZE, chunk_overlap=CHUNK_OVERLAP)
         logging.info(f"Created {len(all_chunks)} validated chunks in total.")
         return all_chunks
 
@@ -106,11 +115,16 @@ class VectorStoreManager:
                 status = getattr(e, "status_code", None)
                 wait = attempt * 2 if status == 429 else attempt  # longer backoff when rate-limited
                 logging.warning(f"Mistral API error (status={status}), attempt {attempt}/{MAX_RETRIES}. Retrying in {wait}s...")
+                logfire.warn("Embedding API error, retrying", status_code=status,
+                             attempt=attempt, max_retries=MAX_RETRIES, wait_s=wait)
                 time.sleep(wait)
             except Exception as e:
                 last_error = e
                 logging.warning(f"Unexpected embedding error, attempt {attempt}/{MAX_RETRIES}: {e}")
+                logfire.warn("Unexpected embedding error, retrying",
+                             attempt=attempt, max_retries=MAX_RETRIES, error=str(e))
                 time.sleep(attempt)
+        logfire.error("Embedding generation failed", attempts=MAX_RETRIES, error=str(last_error))
         raise RuntimeError(f"Embedding generation failed after {MAX_RETRIES} attempts: {last_error}")
 
     def _generate_embeddings(self, chunks: List[Dict[str, any]]) -> Optional[np.ndarray]:
@@ -126,12 +140,25 @@ class VectorStoreManager:
         all_embeddings: List[List[float]] = []
         total_batches = (len(chunks) + EMBEDDING_BATCH_SIZE - 1) // EMBEDDING_BATCH_SIZE
 
-        for i in range(0, len(chunks), EMBEDDING_BATCH_SIZE):
-            batch_num = (i // EMBEDDING_BATCH_SIZE) + 1
-            batch_texts = [chunk["text"] for chunk in chunks[i:i + EMBEDDING_BATCH_SIZE]]
-            logging.info(f"  Processing batch {batch_num}/{total_batches} ({len(batch_texts)} chunks)")
-            all_embeddings.extend(self._embed_texts(batch_texts))
-            time.sleep(API_CALL_INTERVAL_S)  # respect the free-tier rate limit
+        # `index.embed` reports the observed performance of the slowest, most
+        # rate-limited step: duration per batch and overall throughput.
+        with logfire.span("index.embed", n_chunks=len(chunks), model=EMBEDDING_MODEL,
+                          n_batches=total_batches) as span:
+            started = time.monotonic()
+            for i in range(0, len(chunks), EMBEDDING_BATCH_SIZE):
+                batch_num = (i // EMBEDDING_BATCH_SIZE) + 1
+                batch_texts = [chunk["text"] for chunk in chunks[i:i + EMBEDDING_BATCH_SIZE]]
+                logging.info(f"  Processing batch {batch_num}/{total_batches} ({len(batch_texts)} chunks)")
+                batch_started = time.monotonic()
+                all_embeddings.extend(self._embed_texts(batch_texts))
+                logfire.debug("Embedding batch done", batch=batch_num, total_batches=total_batches,
+                              n_texts=len(batch_texts),
+                              duration_s=round(time.monotonic() - batch_started, 2))
+                time.sleep(API_CALL_INTERVAL_S)  # respect the free-tier rate limit
+
+            elapsed = time.monotonic() - started
+            span.set_attribute("duration_s", round(elapsed, 1))
+            span.set_attribute("chunks_per_s", round(len(chunks) / elapsed, 2) if elapsed else None)
 
         embeddings_array = np.array(all_embeddings).astype('float32')
         logging.info(f"Embeddings generated. Shape: {embeddings_array.shape}")
@@ -169,18 +196,21 @@ class VectorStoreManager:
         # 3. Build a cosine-similarity index: normalize + inner product
         dimension = embeddings.shape[1]
         logging.info(f"Creating FAISS index (cosine similarity, dimension {dimension})...")
-        faiss.normalize_L2(embeddings)
-        self.index = faiss.IndexFlatIP(dimension)
-        self.index.add(embeddings)
+        with logfire.span("index.build_faiss", dimension=dimension, n_vectors=len(embeddings)):
+            faiss.normalize_L2(embeddings)
+            self.index = faiss.IndexFlatIP(dimension)
+            self.index.add(embeddings)
         logging.info(f"FAISS index created with {self.index.ntotal} vectors.")
 
         # 4. Persist index and chunks
         self._save_index_and_chunks()
 
+    @logfire.instrument("index.save")
     def _save_index_and_chunks(self):
         """Persist the FAISS index and the chunk list to disk."""
         if self.index is None or not self.document_chunks:
             logging.warning("Attempted to save an empty index or chunk list.")
+            logfire.warn("Attempted to save an empty index or chunk list")
             return
 
         os.makedirs(os.path.dirname(FAISS_INDEX_FILE), exist_ok=True)
@@ -193,8 +223,11 @@ class VectorStoreManager:
             with open(DOCUMENT_CHUNKS_FILE, 'wb') as f:
                 pickle.dump(self.document_chunks, f)
             logging.info("Index and chunks saved.")
+            logfire.info("Index and chunks saved", n_vectors=self.index.ntotal,
+                         n_chunks=len(self.document_chunks), index_file=FAISS_INDEX_FILE)
         except Exception as e:
             logging.error(f"Failed to save index/chunks: {e}")
+            logfire.error("Failed to save index/chunks", error=str(e))
 
     def search(self, query_text: str, k: int = 5, min_score: float = None) -> List[Dict[str, any]]:
         """
