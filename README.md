@@ -8,6 +8,42 @@ Pydantic Logfire**.
 > 📄 Le rapport complet (audit, méthodologie, résultats, analyse critique) est
 > dans [rapport/rapport.md](rapport/rapport.md).
 
+## Principe de fonctionnement
+
+Le système répond en français à des questions métier sur deux sources de nature
+différente, et route chaque question vers la source appropriée :
+
+| Type de question | Source interrogée | Exemple |
+|---|---|---|
+| Qualitative (opinions, faits de match) | recherche sémantique dans les commentaires de matchs | « Que disent les fans de Julius Randle ? » |
+| Chiffrée (classement, agrégation, comparaison) | requête SQL générée sur la base de statistiques | « Quel joueur a marqué le plus de points ? » |
+| Sans réponse dans les données | aucune — refus explicite | « Et sur les 5 derniers matchs ? » |
+
+Ce routage est décidé par le modèle lui-même : il dispose d'un outil
+d'interrogation SQL et l'appelle lorsque la question exige un chiffre exact.
+Chaque réponse est renvoyée dans un format structuré et validé
+(`réponse`, `sources`, `grounded`), ce dernier indicateur signalant si la
+réponse est effectivement fondée sur les données récupérées.
+
+La qualité du système est mesurée automatiquement : 28 questions métier dont la
+réponse attendue est connue sont rejouées et notées sur 4 métriques, chacune
+confrontée à un seuil minimal documenté
+([evaluation/thresholds.json](evaluation/thresholds.json)).
+
+### Terminologie
+
+| Terme | Définition |
+|---|---|
+| **RAG** (*Retrieval-Augmented Generation*) | Architecture où le modèle récupère d'abord les documents pertinents, puis rédige sa réponse à partir de ceux-ci, au lieu de s'appuyer sur sa mémoire d'entraînement |
+| **Embedding** | Représentation vectorielle d'un texte permettant de mesurer une proximité sémantique entre deux passages, indépendamment du vocabulaire employé |
+| **Vector store** (FAISS) | Index stockant ces vecteurs et permettant une recherche par similarité à faible latence |
+| **Tool SQL** | Fonction exposée au modèle, qui traduit une question en langage naturel en requête SQL, l'exécute et lui retourne les lignes |
+| **RAGAS** | Bibliothèque d'évaluation automatisée de systèmes RAG, utilisant un LLM comme juge |
+| **Faithfulness** | Part des affirmations de la réponse effectivement soutenues par le contexte fourni (indicateur d'hallucination) |
+| **Answer relevancy** | Adéquation entre la réponse produite et la question posée |
+| **Context precision / recall** | Qualité de la récupération : pertinence des passages retournés (précision) et couverture de l'information nécessaire (rappel) |
+| **Logfire** | Plateforme d'observabilité (Pydantic) traçant les étapes, erreurs et durées d'exécution de la chaîne |
+
 ## Architecture
 
 ```mermaid
@@ -48,9 +84,14 @@ Dépendances gérées avec [Poetry](https://python-poetry.org/) (Python 3.13) �
 versions exactes verrouillées dans `poetry.lock` pour un environnement reproductible.
 
 ```bash
-poetry install                                    # crée le venv et installe les dépendances
 cp .env.example .env                              # puis renseigner MISTRAL_API_KEY
+make setup                                        # installe les dépendances ET prépare les données
 ```
+
+`make setup` enchaîne l'installation, la construction de l'index vectoriel et le
+chargement de la base SQLite : le système est opérationnel à l'issue de cette
+seule commande (`make run` lance ensuite l'interface). Pour dissocier les
+étapes : `poetry install`, puis `make prepare`.
 
 Préfixez les commandes par `poetry run` (ex. `poetry run streamlit run scripts/MistralChat.py`)
 ou ouvrez un shell dans le venv avec `poetry env activate`.
@@ -85,7 +126,16 @@ poetry run python evaluation/compare_results.py              # tableaux + graphi
 ```
 
 `scripts/evaluate_ragas.py` met en cache chaque réponse (`evaluation/answers_<tag>.json`) :
-un run interrompu par le rate limit reprend là où il s'était arrêté.
+un run interrompu par le rate limit reprend là où il s'était arrêté. Deux options
+évitent de repayer des appels API :
+
+```bash
+# Recalculer une seule métrique et la fusionner dans les résultats existants
+poetry run python scripts/evaluate_ragas.py --tag v2 --metrics faithfulness
+
+# Reconstruire le tableau PASS/FAIL après avoir modifié les seuils (aucun appel API)
+poetry run python scripts/evaluate_ragas.py --tag v2 --summarize-only
+```
 
 ## Structure du projet
 
@@ -99,7 +149,9 @@ un run interrompu par le rate limit reprend là où il s'était arrêté.
 │   └── evaluate_ragas.py     # Évaluation RAGAS (juge mistral-large)
 ├── evaluation/
 │   ├── testset.json          # 28 questions métier catégorisées + ground truths
-│   └── compare_results.py    # Comparatif v1/v2 (tableaux + PNG)
+│   ├── thresholds.json       # Seuils de performance attendus (justifiés)
+│   ├── compare_results.py    # Comparatif v1/v2 (tableaux + PNG)
+│   └── archive/              # Résultats v2 non corrigés (cf. rapport §5.1)
 ├── rapport/rapport.md        # Rapport de mise en place et d'évaluation
 ├── utils/
 │   ├── config.py             # Configuration centralisée
@@ -154,8 +206,13 @@ ORDER BY s.ts_pct DESC LIMIT 10;
   `noisy` (fautes/langage SMS), `numeric` (chiffrées), `mixed` (texte + chiffres,
   ajoutées à l'étape 3), `out_of_scope` (robustesse/refus attendu) — validées par
   un schéma Pydantic, ground truths vérifiées contre le corpus et la base SQL.
-- **Métriques RAGAS** : `faithfulness`, `answer_relevancy`, `context_precision`,
-  `context_recall` ; juge `mistral-large-latest` + embeddings `mistral-embed`.
+- **Métriques RAGAS** : `faithfulness` (ancrage / anti-hallucination),
+  `answer_relevancy` (adéquation à la question), `context_precision` et
+  `context_recall` (qualité du retrieval) ; juge `mistral-large-latest` +
+  embeddings `mistral-embed`. Justification détaillée dans le rapport §3.3.
+- **Seuils** : chaque métrique est confrontée à un minimum attendu, défini et
+  justifié dans `evaluation/thresholds.json` ; les scripts marquent chaque score
+  PASS ou FAIL. v1 échoue sur 2 des 4 seuils, v2 les satisfait tous.
 - **Protocole** : v1 = RAG seul (`--no-sql-tool`), v2 = RAG + Tool SQL, même jeu
   de test, exécution séquentielle (rate limit du tier gratuit ~1 req/s).
 
