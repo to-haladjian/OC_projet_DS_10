@@ -88,8 +88,38 @@ def generate_answers(testset: TestSet, k: int, answers_path: Path, enable_sql_to
     return answers
 
 
-def run_ragas(answers: dict, judge_model: str) -> pd.DataFrame:
-    """Score all answers with RAGAS metrics judged by a Mistral model."""
+def _patch_mistral_token_usage(chat_cls) -> None:
+    """Work around a langchain-mistralai 0.2.12 bug that breaks answer_relevancy.
+
+    `_combine_llm_outputs` sums token-usage counters across generations with
+    `+=`. The Mistral API returns nested dicts for some counters, so the sum
+    raises TypeError as soon as a metric requests several generations.
+    answer_relevancy is the only metric that does (strictness=3), so it was the
+    only one scoring NaN. Token usage is telemetry: rebuilding it defensively
+    (numeric counters only) cannot change any metric score.
+    """
+    def _combine_llm_outputs(self, llm_outputs):
+        overall: dict = {}
+        model_name = None
+        for output in llm_outputs:
+            if not output:
+                continue
+            model_name = output.get("model_name", model_name)
+            for key, value in (output.get("token_usage") or {}).items():
+                if isinstance(value, (int, float)):
+                    overall[key] = overall.get(key, 0) + value
+        return {"token_usage": overall, "model_name": model_name}
+
+    chat_cls._combine_llm_outputs = _combine_llm_outputs
+
+
+def run_ragas(answers: dict, judge_model: str, metric_names: list[str] | None = None) -> pd.DataFrame:
+    """Score all answers with RAGAS metrics judged by a Mistral model.
+
+    metric_names restricts the computation to a subset of METRIC_COLUMNS, which
+    keeps a backfill of one missing metric cheap on the free tier (one API pass
+    per metric instead of four).
+    """
     # Deprecated in ragas 1.0, but the pinned 0.4.3 legacy path is the only one
     # accepting LangChain-wrapped (i.e. non-OpenAI) judges.
     warnings.filterwarnings("ignore", category=DeprecationWarning)
@@ -98,6 +128,8 @@ def run_ragas(answers: dict, judge_model: str) -> pd.DataFrame:
     from ragas.embeddings import LangchainEmbeddingsWrapper
     from ragas.llms import LangchainLLMWrapper
     from ragas.metrics import answer_relevancy, context_precision, context_recall, faithfulness
+
+    _patch_mistral_token_usage(ChatMistralAI)
 
     judge = LangchainLLMWrapper(ChatMistralAI(model=judge_model, temperature=0, max_retries=8))
     embeddings = LangchainEmbeddingsWrapper(MistralAIEmbeddings(model="mistral-embed", max_retries=8))
@@ -113,11 +145,20 @@ def run_ragas(answers: dict, judge_model: str) -> pd.DataFrame:
     ]
     dataset = EvaluationDataset(samples=samples)
 
-    logger.info(f"Running RAGAS ({len(samples)} samples, judge={judge_model}, sequential)...")
+    available = {
+        "faithfulness": faithfulness,
+        "answer_relevancy": answer_relevancy,
+        "context_precision": context_precision,
+        "context_recall": context_recall,
+    }
+    selected = [available[name] for name in (metric_names or METRIC_COLUMNS)]
+
+    logger.info(f"Running RAGAS ({len(samples)} samples, judge={judge_model}, sequential, "
+                f"metrics={[m.name for m in selected]})...")
     with logfire.span("eval.ragas", n_samples=len(samples), judge=judge_model):
         result = evaluate(
             dataset=dataset,
-            metrics=[faithfulness, answer_relevancy, context_precision, context_recall],
+            metrics=selected,
             llm=judge,
             embeddings=embeddings,
             # Sequential + patient retries: mandatory on the free tier (~1 req/s)
@@ -150,7 +191,20 @@ def main() -> int:
                         help="Only generate/complete the answers cache, skip RAGAS scoring")
     parser.add_argument("--no-sql-tool", action="store_true",
                         help="Disable the SQL tool (evaluate the RAG-only v1 system)")
+    parser.add_argument("--metrics", default=None,
+                        help="Comma-separated subset of metrics to compute "
+                             f"({', '.join(METRIC_COLUMNS)}). Newly computed columns are merged "
+                             "into an existing results CSV, so a single missing metric can be "
+                             "backfilled without recomputing the others.")
     args = parser.parse_args()
+
+    metric_names = None
+    if args.metrics:
+        metric_names = [m.strip() for m in args.metrics.split(",") if m.strip()]
+        unknown = [m for m in metric_names if m not in METRIC_COLUMNS]
+        if unknown:
+            logger.error(f"Unknown metric(s): {unknown}. Valid: {METRIC_COLUMNS}")
+            return 1
 
     if not MISTRAL_API_KEY:
         logger.error("MISTRAL_API_KEY is not set in .env: cannot run the evaluation.")
@@ -168,7 +222,17 @@ def main() -> int:
     if args.answers_only:
         return 0
 
-    df = run_ragas(answers, judge_model=args.judge_model)
+    df = run_ragas(answers, judge_model=args.judge_model, metric_names=metric_names)
+
+    # Backfill mode: merge the freshly computed metric columns into the existing
+    # results instead of dropping the metrics already scored in a previous run.
+    if metric_names and results_path.exists():
+        previous = pd.read_csv(results_path)
+        merged = previous.drop(columns=[c for c in metric_names if c in previous.columns])
+        merged = merged.merge(df[["id"] + metric_names], on="id", how="left")
+        logger.info(f"Merged {metric_names} into the existing {results_path}")
+        df = merged
+
     df.to_csv(results_path, index=False)
     logger.info(f"Per-question results written to {results_path}")
 
