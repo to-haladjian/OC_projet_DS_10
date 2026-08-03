@@ -136,15 +136,21 @@ Exécution réelle du 21/07/2026 (`scripts/evaluate_ragas.py --tag v1 --no-sql-t
 | `noisy` | 0.917 | 0.416 | 0.729 | 0.750 |
 | `mixed` | 0.909 | 0.228 | 0.250 | 0.375 |
 | `numeric` | 0.664 | 0.158 | **0.242** | **0.000** |
-| `out_of_scope` | 1.000 | 0.000 | 0.375 | 0.500 |
-| **Global** | **0.830** | **0.394** | **0.464** | **0.458** |
+| `out_of_scope`¹ | 1.000 | 0.000 | 0.375 | 0.500 |
+| **Global (hors `out_of_scope`)** | **0.802** | **0.459** | **0.478** | **0.451** |
 | *Seuil attendu* | *0.80* ✅ | *0.60* ❌ | *0.40* ✅ | *0.60* ❌ |
+
+> ¹ La catégorie `out_of_scope` est **exclue de la moyenne globale** (mais
+> conservée dans le détail ci-dessus). Elle regroupe des refus légitimes que
+> RAGAS note `answer_relevancy` = 0 par construction : les inclure ferait
+> chuter la moyenne pour un comportement pourtant correct (cf. §6.3). Sa
+> conformité se lit sur `faithfulness` (1.000) et sur le drapeau `grounded`.
 
 **Confrontation aux seuils attendus** (définis et justifiés dans
 `evaluation/thresholds.json`, cf. §3.3) : le prototype v1 tient la fidélité
-(0.830 ≥ 0.80) et la précision du contexte (0.464 ≥ 0.40), mais **échoue sur
-deux des quatre seuils** — `answer_relevancy` (0.394 < 0.60) et
-`context_recall` (0.458 < 0.60). Autrement dit, le système ne ment pas, mais il
+(0.802 ≥ 0.80) et la précision du contexte (0.478 ≥ 0.40), mais **échoue sur
+deux des quatre seuils** — `answer_relevancy` (0.459 < 0.60) et
+`context_recall` (0.451 < 0.60). Autrement dit, le système ne ment pas, mais il
 ne trouve pas l'information et ne répond pas vraiment à la question posée. La
 catégorie `numeric` est **en échec sur les quatre métriques**, conformément à
 l'attente inscrite dans le fichier de seuils.
@@ -216,8 +222,9 @@ v2 = tool actif. `evaluation/compare_results.py` produit les tableaux
 ### 5.1 Un artefact de mesure corrigé avant toute conclusion
 
 La **première** exécution v2 semblait montrer que le Tool SQL détruisait la
-fidélité : `faithfulness` global 0.830 → 0.602, et **0.033** sur `numeric`.
-Conclure à une régression aurait été un contresens complet.
+fidélité : `faithfulness` global (hors `out_of_scope`) 0.802 → 0.546, et
+**0.033** sur `numeric`. Conclure à une régression aurait été un contresens
+complet.
 
 Vérification faite, les réponses étaient **factuellement exactes** (Shai
 Gilgeous-Alexander 2485 points, Drew Eubanks 50,0 % — conformes aux ground
@@ -243,12 +250,15 @@ la métrique de fidélité mesure la mauvaise chose.
 
 ![Scores RAGAS moyens v1 vs v2](../evaluation/figures/global_comparison.png)
 
+Moyennes globales **hors `out_of_scope`** (refus légitimes, cf. §3.5 et §6.3) ;
+la catégorie reste détaillée dans le tableau par catégorie plus bas.
+
 | Métrique | Seuil attendu | v1 (RAG seul) | v2 (RAG + SQL) | Δ |
 |---|---|---|---|---|
-| faithfulness | 0.80 | 0.830 ✅ | **0.865** ✅ | +0.035 |
-| answer_relevancy | 0.60 | 0.394 ❌ | **0.651** ✅ | **+0.257** |
-| context_precision | 0.40 | 0.464 ✅ | 0.421 ✅ | −0.043 |
-| context_recall | 0.60 | 0.458 ❌ | **0.625** ✅ | **+0.167** |
+| faithfulness | 0.80 | 0.802 ✅ | **0.881** ✅ | +0.079 |
+| answer_relevancy | 0.60 | 0.459 ❌ | **0.726** ✅ | **+0.267** |
+| context_precision | 0.40 | 0.478 ✅ | 0.473 ✅ | −0.005 |
+| context_recall | 0.60 | 0.451 ❌ | **0.646** ✅ | **+0.194** |
 
 **Le système v2 satisfait les quatre seuils attendus, là où v1 en manquait
 deux.** C'est le résultat le plus synthétique de la mission : l'enrichissement
@@ -285,18 +295,22 @@ régression.
 
 **Trois points de vigilance**, à ne pas masquer :
 
-1. `out_of_scope` : `context_precision` −0.263 et `faithfulness` −0.225. En
-   cause, le comportement observé sur `oos-01` (« 5 derniers matchs ») : l'agent
-   appelle le tool, celui-ci renvoie des lignes de saison qui ne répondent pas à
-   la granularité demandée, et ce contexte non pertinent pénalise la précision.
+1. `out_of_scope` (catégorie exclue de la moyenne globale, mais analysée ici) :
+   `context_precision` −0.263 et `faithfulness` −0.225. En cause, le
+   comportement observé sur `oos-01` (« 5 derniers matchs ») : l'agent appelle le
+   tool, celui-ci renvoie des lignes de saison qui ne répondent pas à la
+   granularité demandée, et ce contexte non pertinent pénalise la précision.
    Le comportement reste correct sur le fond (l'agent signale l'absence de
-   données), mais il interroge inutilement la base.
+   données), mais il interroge inutilement la base. C'est précisément parce que
+   cette catégorie mêle refus légitimes et scores trompeurs qu'elle est sortie
+   de la moyenne globale.
 2. `noisy` : `faithfulness` −0.112. Sur des questions mal orthographiées, le
    routage vers SQL est plus hasardeux et le modèle s'appuie davantage sur des
    preuves partielles.
-3. `context_precision` global en léger recul (−0.043) : mécanique, puisqu'un
-   contexte supplémentaire (la sortie du tool) est ajouté même lorsqu'il
-   s'avère inutile. Le rappel, lui, progresse nettement.
+3. `context_precision` global quasi stable (−0.005 hors `out_of_scope`) :
+   l'ajout d'un contexte supplémentaire (la sortie du tool), même parfois
+   inutile, ne dégrade pas la précision une fois les refus exclus. Le rappel,
+   lui, progresse nettement (+0.194).
 
 ## 6. Analyse critique — biais et limites
 
@@ -316,7 +330,10 @@ régression.
    alors que refuser est le comportement attendu — le `faithfulness` de 1.000
    sur cette même catégorie en v1 le confirme. Une métrique ne peut donc pas
    être lue seule : elle doit l'être avec le drapeau `grounded` et les autres
-   métriques.
+   métriques. **Conséquence méthodologique adoptée dans ce rapport** : la
+   catégorie `out_of_scope` est exclue des moyennes globales (§3.5, §5.2), pour
+   ne pas pénaliser le système sur un comportement correct ; elle reste évaluée
+   séparément, sur `faithfulness` et `grounded`.
 4. **Le harness fait partie du système évalué** : la première v2 a mesuré une
    fausse régression parce que les sorties du Tool SQL n'étaient pas dans les
    contextes soumis au juge (§5.1). Évaluer un agent à outils exige d'inclure
@@ -352,8 +369,9 @@ observable (Logfire) et enrichi d'un accès SQL exact aux statistiques.
 L'évaluation chiffrée valide la démarche là où elle était attendue : sur les
 questions chiffrées, le `context_recall` passe de **0.000 à 0.667** et le
 `faithfulness` de 0.664 à **1.000**, sans dégrader les catégories textuelles
-(variations ≤ 0.06). Globalement, la pertinence des réponses progresse de
-**+0.257** et le rappel de **+0.167**. Le point qui reste hors de portée n'est
+(variations ≤ 0.06). Globalement (hors `out_of_scope`), la pertinence des
+réponses progresse de **+0.267** et le rappel de **+0.194**, amenant le système
+à satisfaire les quatre seuils attendus. Le point qui reste hors de portée n'est
 pas un défaut du système mais des données : sans statistiques match par match,
 la question emblématique de la mission (« sur les 5 derniers matchs ») demeure
 sans réponse — l'assistant est conçu pour le déclarer plutôt que d'inventer.

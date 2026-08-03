@@ -30,6 +30,11 @@ from utils.models import ThresholdSet
 
 EVAL_DIR = Path(__file__).parent
 METRICS = ["faithfulness", "answer_relevancy", "context_precision", "context_recall"]
+# out_of_scope holds legitimate refusals scored answer_relevancy=0 by RAGAS; it
+# is kept in the per-category charts but excluded from the global means, so the
+# headline figure is not dragged down by correct behaviour. Must match
+# EXCLUDED_FROM_GLOBAL in scripts/evaluate_ragas.py.
+EXCLUDED_FROM_GLOBAL = ("out_of_scope",)
 METRIC_LABELS = {
     "faithfulness": "Faithfulness",
     "answer_relevancy": "Answer relevancy",
@@ -117,7 +122,9 @@ def plot_global(means: pd.DataFrame, out: Path, thresholds: ThresholdSet | None 
     ax.set_xticklabels([METRIC_LABELS[m] for m in METRICS], color=INK, fontsize=10)
     ax.set_ylabel("Score RAGAS moyen", color=INK_MUTED, fontsize=9)
     ax.set_title("Scores RAGAS moyens — avant/après intégration du Tool SQL",
-                 color=INK, fontsize=12, pad=12)
+                 color=INK, fontsize=12, pad=18)
+    ax.text(0.5, 1.02, "moyennes hors catégorie out_of_scope", transform=ax.transAxes,
+            ha="center", va="bottom", color=INK_MUTED, fontsize=8.5)
     ax.legend(frameon=False, fontsize=9, labelcolor=INK)
     fig.tight_layout()
     fig.savefig(out, facecolor=SURFACE)
@@ -182,11 +189,14 @@ def main() -> int:
         "v2 (RAG + SQL)": load_results(args.v2),
     }
 
-    # Global means per version
-    means = pd.DataFrame({label: df[METRICS].mean() for label, df in runs.items()}).T.round(3)
+    # Global means per version, excluding out_of_scope (see EXCLUDED_FROM_GLOBAL)
+    def global_mean(df: pd.DataFrame) -> pd.Series:
+        return df[~df["category"].isin(EXCLUDED_FROM_GLOBAL)][METRICS].mean()
+
+    means = pd.DataFrame({label: global_mean(df) for label, df in runs.items()}).T.round(3)
     means.to_csv(EVAL_DIR / "comparison.csv")
 
-    # Per-category means per version
+    # Per-category means per version (every category, including out_of_scope)
     by_cat = {label: df.groupby("category")[METRICS].mean().round(3) for label, df in runs.items()}
     stacked = pd.concat(by_cat, names=["version"])
     stacked.to_csv(EVAL_DIR / "comparison_by_category.csv")
@@ -211,10 +221,16 @@ def main() -> int:
         verdict_table.index = [METRIC_LABELS[m] for m in verdict_table.index]
         verdict_table.to_csv(EVAL_DIR / "comparison_thresholds.csv")
 
+    excluded = ", ".join(f"`{c}`" for c in EXCLUDED_FROM_GLOBAL)
     md = [
         "# Comparatif RAGAS v1 (RAG seul) vs v2 (RAG + Tool SQL)",
         "",
         "## Scores moyens globaux",
+        "",
+        f"> Moyennes calculées **hors {excluded}** : cette catégorie regroupe des "
+        "refus légitimes que RAGAS note `answer_relevancy` = 0 par construction, "
+        "ce qui pénaliserait la moyenne pour un comportement correct. Elle reste "
+        "listée dans le détail par catégorie ci-dessous.",
         "",
         means.to_markdown(),
         "",

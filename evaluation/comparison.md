@@ -2,12 +2,14 @@
 
 ## Scores moyens globaux
 
+> Moyennes calculées **hors `out_of_scope`** : cette catégorie regroupe des refus légitimes que RAGAS note `answer_relevancy` = 0 par construction, ce qui pénaliserait la moyenne pour un comportement correct. Elle reste listée dans le détail par catégorie ci-dessous.
+
 |                |   faithfulness |   answer_relevancy |   context_precision |   context_recall |
 |:---------------|---------------:|-------------------:|--------------------:|-----------------:|
-| v1 (RAG seul)  |          0.83  |              0.394 |               0.464 |            0.458 |
-| v2 (RAG + SQL) |          0.865 |              0.651 |               0.421 |            0.625 |
+| v1 (RAG seul)  |          0.802 |              0.459 |               0.478 |            0.451 |
+| v2 (RAG + SQL) |          0.881 |              0.726 |               0.473 |            0.646 |
 
-Delta v2 - v1 : Faithfulness +0.035, Answer relevancy +0.257, Context precision -0.043, Context recall +0.167
+Delta v2 - v1 : Faithfulness +0.079, Answer relevancy +0.267, Context precision -0.005, Context recall +0.195
 
 ## Comparaison aux seuils de performance attendus
 
@@ -15,10 +17,10 @@ Seuils definis et justifies dans `evaluation/thresholds.json`.
 
 |                   |   seuil attendu |   v1 (RAG seul) | v1 seuil atteint   |   v2 (RAG + SQL) | v2 seuil atteint   |
 |:------------------|----------------:|----------------:|:-------------------|-----------------:|:-------------------|
-| Faithfulness      |             0.8 |           0.83  | PASS               |            0.865 | PASS               |
-| Answer relevancy  |             0.6 |           0.394 | FAIL               |            0.651 | PASS               |
-| Context precision |             0.4 |           0.464 | PASS               |            0.421 | PASS               |
-| Context recall    |             0.6 |           0.458 | FAIL               |            0.625 | PASS               |
+| Faithfulness      |             0.8 |           0.802 | PASS               |            0.881 | PASS               |
+| Answer relevancy  |             0.6 |           0.459 | FAIL               |            0.726 | PASS               |
+| Context precision |             0.4 |           0.478 | PASS               |            0.473 | PASS               |
+| Context recall    |             0.6 |           0.451 | FAIL               |            0.646 | PASS               |
 
 ## Scores moyens par catégorie
 

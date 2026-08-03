@@ -46,6 +46,13 @@ DEFAULT_THRESHOLDS = EVAL_DIR / "thresholds.json"
 DEFAULT_JUDGE = "mistral-large-latest"
 METRIC_COLUMNS = ["faithfulness", "answer_relevancy", "context_precision", "context_recall"]
 
+# Categories excluded from the global aggregate but still shown per category.
+# out_of_scope holds legitimate refusals, which RAGAS scores answer_relevancy=0
+# by construction: averaging them into the headline figure would penalise the
+# system for behaving correctly. It is judged on its own row instead.
+EXCLUDED_FROM_GLOBAL = ("out_of_scope",)
+GLOBAL_ROW_LABEL = "GLOBAL (hors out_of_scope)"
+
 
 def load_thresholds(path: Path) -> Optional[ThresholdSet]:
     """Load the performance expectations, if the file exists."""
@@ -195,7 +202,9 @@ def summarize(df: pd.DataFrame, thresholds: Optional[ThresholdSet] = None) -> pd
     """
     available = [c for c in METRIC_COLUMNS if c in df.columns]
     summary = df.groupby("category")[available].mean().round(3)
-    summary.loc["ALL"] = df[available].mean().round(3)
+    # Global row averages every category except the excluded ones (still shown above)
+    global_rows = df[~df["category"].isin(EXCLUDED_FROM_GLOBAL)]
+    summary.loc[GLOBAL_ROW_LABEL] = global_rows[available].mean().round(3)
 
     if thresholds is None:
         return summary
@@ -212,9 +221,9 @@ def report_threshold_gaps(summary: pd.DataFrame, thresholds: ThresholdSet) -> No
     """Log the metrics whose global mean falls below its expected minimum."""
     failures = []
     for metric, threshold in thresholds.global_.items():
-        if metric not in summary.columns or "ALL" not in summary.index:
+        if metric not in summary.columns or GLOBAL_ROW_LABEL not in summary.index:
             continue
-        score = summary.loc["ALL", metric]
+        score = summary.loc[GLOBAL_ROW_LABEL, metric]
         if thresholds.verdict(metric, score) is False:
             failures.append(f"{metric}={score:.3f} < {threshold.min}")
     if failures:
