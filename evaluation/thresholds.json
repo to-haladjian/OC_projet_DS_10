@@ -30,7 +30,7 @@
       "expected_v2": "pass"
     },
     "out_of_scope": {
-      "comment": "À NE PAS juger sur answer_relevancy : un refus correct y est noté 0 par construction. La conformité de cette catégorie se lit sur faithfulness et sur le drapeau 'grounded' des réponses.",
+      "comment": "Exclue des moyennes globales (voir EXCLUDED_FROM_GLOBAL dans scripts/evaluate_ragas.py) mais listée séparément. À NE PAS juger sur answer_relevancy : un refus correct y est noté 0 par construction. La conformité de cette catégorie se lit sur faithfulness et sur le drapeau 'grounded' des réponses.",
       "expected_v1": "n/a",
       "expected_v2": "n/a"
     }
